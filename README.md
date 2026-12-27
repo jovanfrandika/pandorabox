@@ -75,9 +75,14 @@ have limits, and YAML tags, anchors and aliases are refused.
 ## Tests
 
 ```sh
-npm test
-npm run check
+npm test               # unit tests, the command, the examples in these documents
+npm run test:package   # packs it, installs it in an empty project, uses it from there
+npm run fuzz           # 30 seconds of damaged and random files (SEED=n repeats a run)
+npm run golden         # writes the expected result of every example again: look at the diff
 ```
+
+CI runs them on Linux, Windows and macOS with every supported Node.js, with a
+minimum for coverage, a check for known holes in dependencies, and CodeQL.
 
 ## Licence
 

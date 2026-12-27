@@ -1,0 +1,391 @@
+{
+ "base/film.yaml": {
+  "unknown": {
+   "contrast": -8,
+   "saturation": -12,
+   "grain": 25,
+   "curves": {
+    "rgb": [
+     [
+      0,
+      0.06
+     ],
+     [
+      0.25,
+      0.25
+     ],
+     [
+      0.75,
+      0.78
+     ],
+     [
+      1,
+      0.97
+     ]
+    ],
+    "r": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "g": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "b": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  },
+  "day": {
+   "contrast": -8,
+   "saturation": -12,
+   "grain": 25,
+   "curves": {
+    "rgb": [
+     [
+      0,
+      0.06
+     ],
+     [
+      0.25,
+      0.25
+     ],
+     [
+      0.75,
+      0.78
+     ],
+     [
+      1,
+      0.97
+     ]
+    ],
+    "r": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "g": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "b": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  },
+  "night": {
+   "contrast": -8,
+   "saturation": -12,
+   "grain": 25,
+   "curves": {
+    "rgb": [
+     [
+      0,
+      0.06
+     ],
+     [
+      0.25,
+      0.25
+     ],
+     [
+      0.75,
+      0.78
+     ],
+     [
+      1,
+      0.97
+     ]
+    ],
+    "r": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "g": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "b": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  }
+ },
+ "clean-raw.yaml": {
+  "unknown": {
+   "clarity": 12,
+   "sharpen": 10,
+   "noiseColour": 10
+  },
+  "day": {
+   "clarity": 12,
+   "sharpen": 35,
+   "noiseColour": 10
+  },
+  "night": {
+   "clarity": 5,
+   "sharpen": 10,
+   "noise": 60,
+   "noiseColour": 70
+  }
+ },
+ "night-street.yaml": {
+  "unknown": {
+   "contrast": 22,
+   "highlights": -25,
+   "saturation": -7,
+   "grain": 15,
+   "noise": 10,
+   "gradeShadowsHue": 215,
+   "gradeShadowsSat": 40,
+   "gradeHighlightsHue": 35,
+   "gradeHighlightsSat": 24,
+   "curves": {
+    "rgb": [
+     [
+      0,
+      0.036
+     ],
+     [
+      0.25,
+      0.25
+     ],
+     [
+      0.75,
+      0.78
+     ],
+     [
+      1,
+      0.97
+     ]
+    ],
+    "r": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "g": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "b": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  },
+  "day": {
+   "contrast": 22,
+   "highlights": -25,
+   "saturation": -7,
+   "grain": 15,
+   "noise": 10,
+   "gradeShadowsHue": 215,
+   "gradeShadowsSat": 40,
+   "gradeHighlightsHue": 35,
+   "gradeHighlightsSat": 24,
+   "curves": {
+    "rgb": [
+     [
+      0,
+      0.036
+     ],
+     [
+      0.25,
+      0.25
+     ],
+     [
+      0.75,
+      0.78
+     ],
+     [
+      1,
+      0.97
+     ]
+    ],
+    "r": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "g": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "b": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  },
+  "night": {
+   "contrast": 22,
+   "highlights": -25,
+   "saturation": -7,
+   "noise": 50,
+   "gradeShadowsHue": 215,
+   "gradeShadowsSat": 40,
+   "gradeHighlightsHue": 35,
+   "gradeHighlightsSat": 24,
+   "curves": {
+    "rgb": [
+     [
+      0,
+      0.036
+     ],
+     [
+      0.25,
+      0.25
+     ],
+     [
+      0.75,
+      0.78
+     ],
+     [
+      1,
+      0.97
+     ]
+    ],
+    "r": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "g": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "b": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  }
+ },
+ "two-tone.yaml": {
+  "unknown": {
+   "gradeShadowsHue": 185,
+   "gradeShadowsSat": 45,
+   "gradeHighlightsHue": 30,
+   "gradeHighlightsSat": 31
+  },
+  "day": {
+   "gradeShadowsHue": 185,
+   "gradeShadowsSat": 45,
+   "gradeHighlightsHue": 30,
+   "gradeHighlightsSat": 31
+  },
+  "night": {
+   "gradeShadowsHue": 185,
+   "gradeShadowsSat": 45,
+   "gradeHighlightsHue": 30,
+   "gradeHighlightsSat": 31
+  }
+ }
+}
