@@ -11,7 +11,11 @@
   "files": ["src", "bin", "docs", "examples"],
   "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --disallow-code-generation-from-strings --test \"test/*.test.js\"",
+    "test:package": "node test/package.mjs",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=99 --test-coverage-branches=93 --test-coverage-functions=95 test/*.test.js",
+    "fuzz": "node test/fuzz.mjs",
+    "golden": "node test/golden.mjs --write",
     "check": "node bin/pandorabox.js check examples/*.yaml examples/base/*.yaml"
   },
   "dependencies": { "yaml": "2.9.1" }
