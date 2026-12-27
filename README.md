@@ -81,8 +81,9 @@ npm run fuzz           # 30 seconds of damaged and random files (SEED=n repeats 
 npm run golden         # writes the expected result of every example again: look at the diff
 ```
 
-CI runs them on Linux, Windows and macOS with every supported Node.js, with a
-minimum for coverage, a check for known holes in dependencies, and CodeQL.
+CI runs them on Linux and Windows with every supported Node.js, and weekly on
+macOS, with a minimum for coverage, a check for known holes in dependencies, and
+CodeQL.
 
 ## Licence
 
