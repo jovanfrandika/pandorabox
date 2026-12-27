@@ -1,0 +1,18 @@
+{
+  "name": "pandorabox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Engine for Pandora, a YAML language for photo looks.",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/jovanfrandika/pandorabox.git" },
+  "exports": { ".": "./src/index.js" },
+  "bin": { "pandorabox": "bin/pandorabox.js" },
+  "files": ["src", "bin", "docs", "examples"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node bin/pandorabox.js check examples/*.yaml examples/base/*.yaml"
+  },
+  "dependencies": { "yaml": "2.9.1" }
+}

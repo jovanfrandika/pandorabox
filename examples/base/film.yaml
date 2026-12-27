@@ -1,0 +1,19 @@
+pandora: 1
+name: Film
+description: Lifted blacks, soft contrast and grain. Made to be extended.
+
+values:
+  strength:
+    default: 50
+    label: Strength
+
+look:
+  contrast: -8
+  saturation: = values.strength * -0.25
+  grain: = values.strength * 0.5
+  curves:
+    rgb:
+      - [0, = values.strength / 100 * 0.12]
+      - [0.25, 0.25]
+      - [0.75, 0.78]
+      - [1, 0.97]

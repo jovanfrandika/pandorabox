@@ -1,0 +1,20 @@
+pandora: 1
+name: Two tone
+description: A choice of colours for shadows and highlights.
+
+values:
+  colours:
+    options: [teal and orange, blue and gold, green and pink]
+    label: Colours
+  amount: 45
+  blackAndWhite: false
+
+look:
+  saturation: = if(values.blackAndWhite, -100, 0)
+  grading:
+    shadows:
+      hue: = if(values.colours == "teal and orange", 185, if(values.colours == "blue and gold", 225, 140))
+      strength: = values.amount
+    highlights:
+      hue: = if(values.colours == "teal and orange", 30, if(values.colours == "blue and gold", 45, 330))
+      strength: = values.amount * 0.7

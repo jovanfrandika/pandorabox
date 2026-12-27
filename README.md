@@ -1,0 +1,83 @@
+# Pandorabox
+
+The engine for **Pandora**, a YAML language for photo looks.
+
+A normal preset is a list of fixed numbers. A Pandora preset can have values you
+change, formulas, and rules that depend on the photo:
+
+```yaml
+pandora: 1
+name: Night street
+extends: base/film.yaml
+
+values:
+  mood: { default: 40, min: 0, max: 100, label: Mood }
+
+look:
+  contrast: = 10 + values.mood * 0.3
+  noise: = if(photo.iso > 3200, 50, 10)
+  grading:
+    shadows:
+      hue: 215
+      strength: = values.mood
+```
+
+Pandorabox reads the file, checks it, and works out the finished settings. It
+does not draw pictures: that is the job of the photo editor that uses it.
+
+- [The language](docs/language.md)
+- [Examples](examples)
+
+## Try it
+
+You need Node.js 22 or newer.
+
+```sh
+git clone https://github.com/jovanfrandika/pandorabox.git
+cd pandorabox
+npm ci --ignore-scripts
+
+node bin/pandorabox.js check examples/*.yaml
+node bin/pandorabox.js values examples/night-street.yaml
+node bin/pandorabox.js render examples/night-street.yaml --photo iso=6400 --set mood=80
+```
+
+## Use it in a program
+
+```js
+import { compile, write } from 'pandorabox';
+
+const { preset, errors } = compile(text, {
+  file: 'night-street.yaml',
+  load: (path) => files.get(path) ?? null, // for `extends`; you decide what it can read
+});
+// errors: [{ message, file, line, column }]. preset is null when there are any.
+
+preset.values; // [{ key, type, default, min, max, label, options }] for your sliders
+const { look, errors: problems } = preset.render({ values: { mood: 80 }, photo: { iso: 6400 } });
+
+write({ name: 'My look', look }); // back to YAML
+```
+
+It works in browsers too, including pages with a strict Content Security Policy.
+It has one dependency, [yaml](https://github.com/eemeli/yaml).
+
+## Safety
+
+A preset from a stranger is only data. Formulas are read by a small parser made
+for this language and never run as JavaScript. They have no loops, cannot define
+functions, and can only see the preset's values and a fixed list of facts about
+the photo. The engine opens no files or connections itself: `extends` goes
+through the `load` function you pass in. File size, nesting and formula length
+have limits, and YAML tags, anchors and aliases are refused.
+
+## Tests
+
+```sh
+npm test
+npm run check
+```
+
+## Licence
+
+[MIT](LICENSE)

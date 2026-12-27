@@ -1,0 +1,25 @@
+pandora: 1
+name: Night street
+description: Cold shadows and warm lights, with more noise reduction at high ISO.
+extends: base/film.yaml
+
+values:
+  strength: 30          # a new default for a value of base/film.yaml
+  mood:
+    default: 40
+    min: 0
+    max: 100
+    label: Mood
+
+look:
+  contrast: = 10 + values.mood * 0.3
+  highlights: -25
+  noise: = if(photo.iso > 3200, 50, 10)
+  grain: = if(photo.iso > 3200, 0, values.strength * 0.5)
+  grading:
+    shadows:
+      hue: 215
+      strength: = values.mood
+    highlights:
+      hue: 35
+      strength: = values.mood * 0.6
