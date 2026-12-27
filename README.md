@@ -45,7 +45,7 @@ node bin/pandorabox.js render examples/night-street.yaml --photo iso=6400 --set 
 ## Use it in a program
 
 ```js
-import { compile, write } from 'pandorabox';
+import { compile, update, write } from 'pandorabox';
 
 const { preset, errors } = compile(text, {
   file: 'night-street.yaml',
@@ -57,6 +57,7 @@ preset.values; // [{ key, type, default, min, max, label, options }] for your sl
 const { look, errors: problems } = preset.render({ values: { mood: 80 }, photo: { iso: 6400 } });
 
 write({ name: 'My look', look }); // back to YAML
+update(text, { contrast: 20 });   // change one setting, keep comments and formulas
 ```
 
 It works in browsers too, including pages with a strict Content Security Policy.
