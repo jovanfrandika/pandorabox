@@ -29,8 +29,8 @@ The shape is that of Kubernetes. The photo is the cluster: apply as many files t
 it as you like, and a later one replaces the settings it has itself.
 
 Pandorabox reads the files, checks them, and works out the finished settings.
-There are two engines that give the same result: a JavaScript one for web pages,
-and a Rust one that also draws the photo, without a browser or a graphics card.
+It is written in Rust. As a command it also draws the photo, without a browser or
+a graphics card. Web pages and Node.js use it as WebAssembly.
 
 A second kind of file, `kind: Mask`, changes a part of the photo, such as the sky.
 
@@ -39,28 +39,24 @@ A second kind of file, `kind: Mask`, changes a part of the photo, such as the sk
 
 ## Try it
 
-You need Node.js 22 or newer.
+You need [Rust](https://rustup.rs), and Node.js 22 or newer for the build scripts.
 
 ```sh
 git clone https://github.com/spelvia/pandorabox.git
 cd pandorabox
-npm ci --ignore-scripts
+npm run rust:build
 
-node bin/pandorabox.js check examples/*.yaml
-node bin/pandorabox.js values examples/night-street.yaml
-node bin/pandorabox.js render examples/night-street.yaml --photo iso=6400 --set mood=80
+rust/target/release/pandorabox check examples/*.yaml
+rust/target/release/pandorabox values examples/night-street.yaml
+rust/target/release/pandorabox render examples/night-street.yaml --photo iso=6400 --set mood=80
 
 # several files on one photo
-node bin/pandorabox.js render examples/base/film.yaml examples/clean-raw.yaml --photo iso=6400 --set film.strength=80
+rust/target/release/pandorabox render examples/base/film.yaml examples/clean-raw.yaml --photo iso=6400 --set film.strength=80
 ```
 
 ## Use it on a photo
 
-This needs the Rust engine. With [Rust](https://rustup.rs) installed:
-
 ```sh
-npm run rust:build
-
 rust/target/release/pandorabox apply photo.jpg examples/base/film.yaml examples/masks/darken-sky.yaml -o new.jpg
 rust/target/release/pandorabox apply photo.jpg examples/night-street.yaml -o new.png --set mood=80
 ```
@@ -93,16 +89,14 @@ write({ name: 'my-look', look }); // back to YAML
 update(text, { contrast: 20 });   // change one setting, keep comments and formulas
 ```
 
-It works in browsers too, including pages with a strict Content Security Policy.
-It has one dependency, [yaml](https://github.com/eemeli/yaml).
-
-The package of each [release](https://github.com/spelvia/pandorabox/releases) also has the Rust engine, as
-WebAssembly, with the same functions:
+Install it from the package of a [release](https://github.com/spelvia/pandorabox/releases): it has the
+WebAssembly in it, and no dependencies. The code above is for Node.js. In a
+browser, load the bytes of `pandorabox/pandora.wasm` yourself:
 
 ```js
 import { createEngine } from 'pandorabox/engine';
 
-const { apply, compile, update, write } = createEngine(bytes); // the bytes of pandorabox/pandora.wasm
+const { apply, compile, update, write } = createEngine(bytes);
 ```
 
 A page needs `'wasm-unsafe-eval'` in its `script-src` for it. CI builds the package from the tagged commit; check that with
@@ -117,26 +111,23 @@ the photo. The engine opens no files or connections itself: `extends` goes
 through the `load` function you pass in. File size, nesting and formula length
 have limits, at most 50 mistakes are looked for, and YAML tags, anchors and aliases are refused.
 
-The Rust engine as WebAssembly imports nothing, so it can only answer. It may use 64 MB. When a file makes it stop, that
+As WebAssembly the engine imports nothing, so it can only answer. It may use 64 MB. When a file makes it stop, that
 file gets a mistake and the next question a new engine.
 
 ## Tests
 
 ```sh
+npm run build          # the command and the WebAssembly, before the tests
 npm test               # unit tests, the command, the examples in these documents
 npm run test:package   # packs it, installs it in an empty project, uses it from there
 npm run fuzz           # 30 seconds of damaged and random files (SEED=n repeats a run)
-npm run same           # 30 seconds of the same files in both engines: any difference is a mistake
 npm run golden         # writes the expected result of every example again: look at the diff
 ```
 
-The Rust engine has to pass the same tests, and to draw the same as the photo
-editor does on a graphics card (`rust/crates/cli/tests/app`):
+The Rust code has tests of its own. They also check that it draws the same as the
+photo editor does on a graphics card (`rust/crates/cli/tests/app`):
 
 ```sh
-npm run rust:build && npm run rust:wasm
-ENGINE=rust npm test
-npm run same
 cd rust && cargo test --release
 ```
 
@@ -150,7 +141,7 @@ CodeQL.
 
 ## Versions
 
-[Semantic versioning](https://semver.org), one number for both engines and the command. Before 1.0:
+[Semantic versioning](https://semver.org), one number for the engine and the command. Before 1.0:
 
 - **Minor** (0.5.0 to 0.6.0): something works differently: a file that was valid is not any more, a photo looks different, or a function changed.
 - **Patch** (0.5.0 to 0.5.1): fixes and additions that leave existing files and photos as they were.

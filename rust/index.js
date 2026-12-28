@@ -1,4 +1,4 @@
-// The Rust engine with the same functions as ../src. Build it first: npm run rust:wasm
+// The engine for Node. Build it first: npm run rust:wasm
 import { readFileSync } from 'node:fs';
 import { createEngine } from './engine.js';
 

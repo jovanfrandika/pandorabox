@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  test: # on every supported Node.js
+    needs: rust
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -31,8 +32,12 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: # the engine and the command, from the job "rust"
+          name: built-${{ matrix.os }}
+          path: rust
+      - run: chmod +x rust/target/release/pandorabox*
+        shell: bash
       - run: npm test
       - name: As people install it
         run: npm run test:package
@@ -40,7 +45,7 @@ jobs:
   macos: # weekly: GitHub often has no Mac free, which would fail a pull request
     if: github.event_name == 'schedule'
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -48,12 +53,14 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: npm run build
       - run: npm test
       - run: npm run test:package
 
   checks:
+    needs: rust
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -63,9 +70,12 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: # the engine and the command, from the job "rust"
+          name: built-ubuntu-24.04
+          path: rust
+      - run: chmod +x rust/target/release/pandorabox*
+        shell: bash
       - run: npm run check
       - name: Coverage
         run: npm run coverage
@@ -74,7 +84,7 @@ jobs:
         env:
           SEED: ${{ github.run_id }}
 
-  rust: # the same tests, on the Rust engine
+  rust: # builds the engine and the command, and tests them
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -92,22 +102,20 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci --ignore-scripts
-        working-directory: .
-      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown aarch64-apple-ios
+      - run: rustup toolchain install && rustup target add aarch64-apple-ios
       - name: Build
         run: npm --prefix .. run rust:build && npm --prefix .. run rust:wasm
       - name: Its own tests, and the pictures drawn by the app
         run: cargo test --release --locked --all-features
-      - name: The tests of the JavaScript engine
-        run: npm --prefix .. test
-        env:
-          ENGINE: rust
-      - name: Both engines on the same damaged files
-        run: npm --prefix .. run same
-        env:
-          SEED: ${{ github.run_id }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-${{ matrix.os }}
+          path: |
+            rust/pandora.wasm
+            rust/target/release/pandorabox
+            rust/target/release/pandorabox.exe
+          if-no-files-found: error
+          retention-days: 1
       - name: Style
         if: runner.os == 'Linux'
         run: cargo fmt --check && cargo clippy --release --all-targets --all-features --locked -- -D warnings
@@ -130,8 +138,6 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: .
         run: npm run test:package && npm pack
-        env:
-          WITH_RUST: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux'
         with:
