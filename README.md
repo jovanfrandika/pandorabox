@@ -96,6 +96,18 @@ update(text, { contrast: 20 });   // change one setting, keep comments and formu
 It works in browsers too, including pages with a strict Content Security Policy.
 It has one dependency, [yaml](https://github.com/eemeli/yaml).
 
+The package of each [release](https://github.com/spelvia/pandorabox/releases) also has the Rust engine, as
+WebAssembly, with the same functions:
+
+```js
+import { createEngine } from 'pandorabox/engine';
+
+const { apply, compile, update, write } = createEngine(bytes); // the bytes of pandorabox/pandora.wasm
+```
+
+A page needs `'wasm-unsafe-eval'` in its `script-src` for it. CI builds the package from the tagged commit; check that with
+`gh attestation verify pandorabox-*.tgz --repo spelvia/pandorabox`.
+
 ## Safety
 
 A preset from a stranger is only data. Formulas are read by a small parser made
@@ -103,7 +115,10 @@ just for them and never run as JavaScript. They have no loops, cannot define
 functions, and can only see the preset's values and a fixed list of facts about
 the photo. The engine opens no files or connections itself: `extends` goes
 through the `load` function you pass in. File size, nesting and formula length
-have limits, and YAML tags, anchors and aliases are refused.
+have limits, at most 50 mistakes are looked for, and YAML tags, anchors and aliases are refused.
+
+The Rust engine as WebAssembly imports nothing, so it can only answer. It may use 64 MB. When a file makes it stop, that
+file gets a mistake and the next question a new engine.
 
 ## Tests
 
