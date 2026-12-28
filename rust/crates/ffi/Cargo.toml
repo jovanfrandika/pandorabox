@@ -10,7 +10,12 @@ repository.workspace = true
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+# Numbers for a program that draws with its own shader.
+draw = ["dep:pandora-draw"]
+
 [dependencies]
+pandora-draw = { path = "../draw", optional = true }
 pandora-core = { path = "../core" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 

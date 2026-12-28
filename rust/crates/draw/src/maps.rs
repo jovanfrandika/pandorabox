@@ -203,6 +203,18 @@ pub struct Surroundings {
     pub air: [f32; 3],
 }
 
+impl Surroundings {
+    /// For a shader: the size of both maps, the colour of the haze, 0, then the
+    /// fine and the coarse map with four numbers per pixel.
+    pub fn numbers(&self) -> Vec<f32> {
+        let (f, c, a) = (&self.fine, &self.coarse, self.air);
+        let mut out = vec![f.w as f32, f.h as f32, c.w as f32, c.h as f32, a[0], a[1], a[2], 0.0];
+        out.extend(f.data.as_flattened());
+        out.extend(c.data.as_flattened());
+        out
+    }
+}
+
 fn js_round(v: f64) -> usize {
     (v + 0.5).floor().max(1.0) as usize
 }
