@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { file } from './kit.js';
 
-const root = fileURLToPath(new URL('..', import.meta.url)), RUST = process.env.ENGINE === 'rust';
-const [bin, ...first] = RUST ? [process.env.BIN ?? join(root, 'rust/target/release/pandorabox')] : [process.execPath, join(root, 'bin/pandorabox.js')];
-const run = (args, cwd = root) => spawnSync(bin, [...first, ...args], { cwd, encoding: 'utf8' });
+const root = fileURLToPath(new URL('..', import.meta.url));
+const bin = process.env.BIN ?? join(root, 'rust/target/release/pandorabox');
+const run = (args, cwd = root) => spawnSync(bin, args, { cwd, encoding: 'utf8' });
 
 test('render uses the photo and the values', () => {
   const r = run(['render', 'examples/night-street.yaml', '--photo', 'iso=6400', '--set', 'mood=80']);

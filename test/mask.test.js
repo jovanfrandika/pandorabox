@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITS, MASK_SETTINGS, apply, compile, update, writeMask } from './engine.js';
+import { LIMITS, MASK_SETTINGS, apply, compile, shapeValue, update, writeMask } from './engine.js';
 import { file } from './kit.js';
 
 const mask = (spec, name = 'm') => file(spec, name, 'Mask');
@@ -83,4 +83,9 @@ test('written and read back', () => {
   const r = render('radial:\n  at: [10%, 20%]\n  size: [30%, 40%]\n  turn: 5\n  feather: 6\ninvert: true\nlook:\n  exposure: 5\n');
   assert.equal(writeMask({ name: 'My Mask', ...r }), mask('radial:\n  at: [10%, 20%]\n  size: [30%, 40%]\n  turn: 5\n  feather: 6\ninvert: true\nlook:\n  exposure: 5\n', 'my-mask'));
   assert.equal(writeMask({ name: 'a', shape: render('radial:\n  size: 30%\n').shape }), mask('radial:\n  size: 30%\nlook:\n', 'a'));
+});
+
+test('a part of a shape as it is written in a file', () => {
+  assert.equal(shapeValue('linear', 'from', [50, 0]), '[50%, 0%]');
+  assert.equal(shapeValue('radial', 'feather', 12.345), '12.35');
 });

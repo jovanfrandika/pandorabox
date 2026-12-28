@@ -1,8 +1,9 @@
 // Files made to cost time: from a stranger, or by a slip.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { LIMITS, apply, compile } from './engine.js';
+import { createEngine } from '../rust/engine.js';
 
 const head = 'apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n';
 const fill = (start, line) => { let s = start; for (let i = 0; s.length + 40 < LIMITS.fileSize; i++) s += line(i); return s; };
@@ -19,7 +20,7 @@ const HOSTILE = {
   'empty lines': fill(head, () => '\n'),
   'dashes': fill(head, () => '- - - -\n'),
 };
-const FAST = process.env.ENGINE === 'rust' ? 250 : 5000; // ms, on a slow machine
+const FAST = 250; // ms, on a slow machine
 /** The best of three, in ms of processor time: what else the machine does must not count. */
 const cost = (run) => Math.min(...[1, 2, 3].map(() => { const start = process.cpuUsage(); run(); const { user, system } = process.cpuUsage(start); return (user + system) / 1000; }));
 
@@ -32,7 +33,7 @@ for (const [name, text] of Object.entries(HOSTILE)) {
   });
 }
 
-test('the most files on one photo, each extending as many as it can', { skip: process.env.ENGINE !== 'rust' }, () => {
+test('the most files on one photo, each extending as many as it can', () => {
   const wide = (own) => fill(`${head}${own}`, (i) => `  # ${i}\n`);
   const load = (p) => { const n = +/\d+/.exec(p)[0]; return wide(n < LIMITS.extends ? `  extends: b${n + 1}.yaml\n` : ''); };
   const list = Array.from({ length: LIMITS.files }, (_, i) => ({ file: `f${i}.yaml`, text: wide('  extends: b1.yaml\n').replace('name: a', `name: a${i}`) }));
@@ -41,8 +42,7 @@ test('the most files on one photo, each extending as many as it can', { skip: pr
   assert.ok(took < 4000, `${Math.round(took)} ms`);
 });
 
-test('the engine starts again after it stopped', { skip: !existsSync(new URL('../rust/pandora.wasm', import.meta.url)) }, async () => {
-  const { createEngine } = await import('../rust/engine.js');
+test('the engine starts again after it stopped', () => {
   let started = 0, stop = false;
   const engine = createEngine(readFileSync(new URL('../rust/pandora.wasm', import.meta.url)), (module) => {
     started++;
@@ -50,13 +50,16 @@ test('the engine starts again after it stopped', { skip: !existsSync(new URL('..
     return { ...own, pandora_ask: (...a) => { if (stop) throw new WebAssembly.RuntimeError('unreachable'); own.pandora_ask(...a); } };
   });
   const good = `${head}  look:\n    contrast: 5\n`;
-  assert.equal(engine.compile(good).errors.length, 0);
+  const { preset } = engine.compile(good);
+  assert.ok(preset);
   assert.equal(started, 1);
   stop = true;
   assert.deepEqual(engine.compile(good, { file: 'x.yaml' }), { preset: null, errors: [{ message: 'This file could not be read: it is too much for the engine.', file: 'x.yaml', line: null, column: null }] });
   const all = engine.apply([{ file: 'x.yaml', text: good }]);
   assert.deepEqual([all.look, all.errors.length, all.files.length], [null, 1, 1]);
   assert.equal(engine.update(good, { contrast: 6 }), null);
+  assert.equal(engine.rename(good, 'b'), null);
+  assert.deepEqual([preset.render().look, preset.render().errors.length], [null, 1]);
   stop = false;
   assert.equal(engine.update(good, { contrast: 6 }), good.replace('5', '6'));
   assert.ok(started > 1);
@@ -64,7 +67,7 @@ test('the engine starts again after it stopped', { skip: !existsSync(new URL('..
   assert.equal(engine.compile('x'.repeat(17 * 1024 * 1024)).preset, null);
 });
 
-test('the engine can reach nothing outside, and its memory has an end', { skip: !existsSync(new URL('../rust/pandora.wasm', import.meta.url)) }, async () => {
+test('the engine can reach nothing outside, and its memory has an end', () => {
   const bytes = readFileSync(new URL('../rust/pandora.wasm', import.meta.url)), module = new WebAssembly.Module(bytes);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const { memory, ...rest } = new WebAssembly.Instance(module).exports;

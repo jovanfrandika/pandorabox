@@ -1,6 +1,6 @@
-// Random and damaged files, for fuzz.mjs and same.mjs. SEED=n repeats a run.
+// Random and damaged files, for fuzz.mjs. SEED=n repeats a run.
 import { readFileSync, readdirSync } from 'node:fs';
-import { PHOTO, SETTINGS } from '../src/index.js';
+import { PHOTO, SETTINGS } from './engine.js';
 import { file as whole } from './kit.js';
 
 export function random(SEED = Number(process.env.SEED ?? Date.now()) >>> 0) {

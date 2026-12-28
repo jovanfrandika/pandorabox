@@ -1,5 +1,5 @@
-// The Rust engine for JavaScript, with the same functions as ../src. Give it the
-// bytes of pandora.wasm; index.js does that for Node.
+// The engine for JavaScript, in browsers and in Node. Give it the bytes of
+// pandora.wasm; index.js does that for Node.
 
 /** The longest question, in bytes: many times what 20 files of 64 KB need. */
 const LONGEST = 16 * 1024 * 1024;
@@ -77,7 +77,7 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
 
   const update = (text, changes, { file = 'preset.yaml', load, values, photo } = {}) => safely(() => withFiles({ ask: 'update', text, changes, file, values: plain(values), photo: plain(photo) }, load)[0].text, () => null);
   const rename = (text, name) => safely(() => ask({ ask: 'rename', text, name }).text, () => null);
-  const toName = (v, fallback) => { const n = ask({ ask: 'name', name: String(v ?? '') }).text; return n === 'my-look' && fallback ? fallback : n; };
+  const toName = (v) => ask({ ask: 'name', name: String(v ?? '') }).text;
   const resolvePath = (from, to) => ask({ ask: 'path', from, to }).text;
   const write = ({ name = '', description = '', look = {} } = {}) => ask({ ask: 'write', name, description, look }).text;
   const writeMask = ({ name = '', shape, look = {} }) => ask({ ask: 'writeMask', name, shape, look }).text;

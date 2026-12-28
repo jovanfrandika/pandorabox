@@ -1,4 +1,3 @@
-// Only the Rust command can draw: ENGINE=rust npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,7 +10,7 @@ import { file } from './kit.js';
 const root = fileURLToPath(new URL('..', import.meta.url)), app = join(root, 'rust/crates/cli/tests/app');
 const bin = process.env.BIN ?? join(root, 'rust/target/release/pandorabox');
 
-test('apply: a photo and Pandora files in, a new photo out', { skip: process.env.ENGINE !== 'rust' }, () => {
+test('apply: a photo and Pandora files in, a new photo out', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pandorabox-'));
   const run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
   try {

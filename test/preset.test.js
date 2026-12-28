@@ -174,3 +174,9 @@ test('names from any text are always allowed', () => {
   const r = random(5);
   for (let i = 0; i < 2000; i++) { const name = toName(Array.from({ length: r() * 60 }, () => String.fromCharCode(32 + r() * 400)).join('')); assert.deepEqual(compile(file('', name)).errors.filter((e) => !/name/.test(e.message)), []); assert.match(name, /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/); }
 });
+
+test('extends finds nothing when no load is given', () => {
+  const { preset, errors } = compile(file('extends: base.yaml\n'));
+  assert.equal(preset, null);
+  assert.match(errors[0].message, /^Cannot find/);
+});
