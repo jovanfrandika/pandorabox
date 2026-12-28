@@ -4,6 +4,7 @@ import { execSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { file } from './kit.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'pandorabox-pack-'));
 const sh = (command, cwd = dir) => execSync(command, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
@@ -15,11 +16,11 @@ try {
   sh(`npm install --ignore-scripts --no-audit --no-fund ./${filename}`);
   writeFileSync(join(dir, 'use.js'), `
     import { compile, update, write } from 'pandorabox';
-    const { preset, errors } = compile('pandora: 1\\nlook:\\n  noise: = if(photo.iso > 3200, 50, 10)\\n');
+    const { preset, errors } = compile(${JSON.stringify(file('look:\n  noise: = if(photo.iso > 3200, 50, 10)\n'))});
     const text = update(write({ name: 'x', look: preset.render({ photo: { iso: 6400 } }).look }), { grain: 5 });
     console.log(JSON.stringify([errors, text, import.meta.resolve('pandorabox/examples/base/film.yaml').endsWith('film.yaml')]));`);
-  assert.deepEqual(JSON.parse(sh('node use.js')), [[], 'pandora: 1\nname: x\nlook:\n  noise: 50\n  grain: 5\n', true]);
-  writeFileSync(join(dir, 'mine.yaml'), 'pandora: 1\nlook:\n  contrast: = 2 * 3\n');
+  assert.deepEqual(JSON.parse(sh('node use.js')), [[], file('look:\n  noise: 50\n  grain: 5\n', 'x'), true]);
+  writeFileSync(join(dir, 'mine.yaml'), file('look:\n  contrast: = 2 * 3\n'));
   assert.equal(JSON.parse(sh('npx --no-install pandorabox render mine.yaml')).contrast, 6);
   assert.match(sh('npx --no-install pandorabox check mine.yaml'), /fine/);
   console.log(`The package works: ${names.length} files.`);

@@ -6,23 +6,29 @@ A normal preset is a list of fixed numbers. A Pandora preset can have values you
 change, formulas, and rules that depend on the photo:
 
 ```yaml
-pandora: 1
-name: Night street
-extends: base/film.yaml
+apiVersion: pandora/v1
+kind: Preset
+metadata:
+  name: night-street
+spec:
+  extends: base/film.yaml
 
-values:
-  mood: { default: 40, min: 0, max: 100, label: Mood }
+  values:
+    mood: { default: 40, min: 0, max: 100, label: Mood }
 
-look:
-  contrast: = 10 + values.mood * 0.3
-  noise: = if(photo.iso > 3200, 50, 10)
-  grading:
-    shadows:
-      hue: 215
-      strength: = values.mood
+  look:
+    contrast: = 10 + values.mood * 0.3
+    noise: = if(photo.iso > 3200, 50, 10)
+    grading:
+      shadows:
+        hue: 215
+        strength: = values.mood
 ```
 
-Pandorabox reads the file, checks it, and works out the finished settings. It
+The shape is that of Kubernetes. The photo is the cluster: apply as many files to
+it as you like, and a later one replaces the settings it has itself.
+
+Pandorabox reads the files, checks them, and works out the finished settings. It
 does not draw pictures: that is the job of the photo editor that uses it.
 
 - [Pandora file reference](docs/reference.md)
@@ -40,12 +46,15 @@ npm ci --ignore-scripts
 node bin/pandorabox.js check examples/*.yaml
 node bin/pandorabox.js values examples/night-street.yaml
 node bin/pandorabox.js render examples/night-street.yaml --photo iso=6400 --set mood=80
+
+# several files on one photo
+node bin/pandorabox.js render examples/base/film.yaml examples/clean-raw.yaml --photo iso=6400 --set film.strength=80
 ```
 
 ## Use it in a program
 
 ```js
-import { compile, update, write } from 'pandorabox';
+import { apply, compile, update, write } from 'pandorabox';
 
 const { preset, errors } = compile(text, {
   file: 'night-street.yaml',
@@ -56,7 +65,10 @@ const { preset, errors } = compile(text, {
 preset.values; // [{ key, type, default, min, max, label, options }] for your sliders
 const { look, errors: problems } = preset.render({ values: { mood: 80 }, photo: { iso: 6400 } });
 
-write({ name: 'My look', look }); // back to YAML
+apply([{ file: 'film.yaml', text: film }, { file: 'night-street.yaml', text, values: { mood: 80 } }], { photo, load });
+// { look, errors, files, from }. from: which file each setting comes from
+
+write({ name: 'my-look', look }); // back to YAML
 update(text, { contrast: 20 });   // change one setting, keep comments and formulas
 ```
 

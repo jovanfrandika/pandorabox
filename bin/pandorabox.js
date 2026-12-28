@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
-import { LIMITS, PHOTO, compile } from '../src/index.js';
+import { LIMITS, PHOTO, apply, compile } from '../src/index.js';
 
 const USAGE = `Usage:
   pandorabox check <file>...       Look for mistakes
   pandorabox values <file>         List the values you can change
-  pandorabox render <file> [--set name=value]... [--photo name=value]...
+  pandorabox render <file>... [--set name=value]... [--photo name=value]...
                                    Print the finished settings as JSON
+
+With several files, a later one replaces the settings of the ones before it, and
+--set needs the name of the preset: --set film.strength=30
 
 Facts about the photo: ${Object.keys(PHOTO).join(', ')}`;
 
@@ -31,12 +34,12 @@ function open(path) {
   const file = relative(root, real).split(sep).join('/') || basename(real);
   const text = read(file);
   if (text === null) stop(`Cannot read ${path}. It must be a file of at most ${LIMITS.fileSize / 1024} KB.`);
-  return compile(text, { file, load: read });
+  return { file, text, load: read };
 }
 
 // Names and messages can come from a stranger's file: no terminal codes.
 const safe = (s) => String(s).replace(/\p{C}/gu, '');
-const show = (e) => console.error(safe(e.file ? `${e.file}:${e.line}:${e.column}  ${e.message}` : e.message));
+const show = (e) => console.error(safe(e.file && e.line ? `${e.file}:${e.line}:${e.column}  ${e.message}` : e.message));
 
 function assign(list, types) {
   const out = {};
@@ -61,20 +64,29 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i].startsWith('--')) stop(`Unknown option ${args[i]}`);
   else files.push(args[i]);
 }
-if (!files.length || (command !== 'check' && files.length > 1)) stop(USAGE);
+if (!files.length || (command === 'values' && files.length > 1)) stop(USAGE);
+
+if (command === 'render') {
+  const list = files.map(open), presets = list.map((f) => compile(f.text, f).preset), one = list.length === 1;
+  const types = new Map(presets.flatMap((p) => (p?.values ?? []).map((d) => [one ? d.key : `${p.name}.${d.key}`, d.type])));
+  // With a mistake in a file its values are not known: show the mistake instead.
+  const set = Object.entries(presets.every(Boolean) ? assign(options['--set'], types) : {});
+  const { look, errors } = apply(list.map((f, i) => {
+    const before = one ? '' : `${presets[i]?.name}.`;
+    return { ...f, values: Object.fromEntries(set.filter(([k]) => k.startsWith(before)).map(([k, v]) => [k.slice(before.length), v])) };
+  }), { photo: assign(options['--photo'], new Map(Object.entries(PHOTO))) });
+  errors.forEach(show);
+  if (look) console.log(JSON.stringify(look, null, 2));
+  process.exit(look ? 0 : 1);
+}
 
 let failed = false;
 for (const f of files) {
-  const { preset, errors } = open(f);
-  const result = preset?.render(command === 'render' ? {
-    values: assign(options['--set'], new Map(preset.values.map((d) => [d.key, d.type]))),
-    photo: assign(options['--photo'], new Map(Object.entries(PHOTO))),
-  } : {});
-  const all = [...errors, ...(result?.errors ?? [])];
+  const from = open(f), { preset, errors } = compile(from.text, from);
+  const all = [...errors, ...(preset?.render().errors ?? [])];
   all.forEach(show);
   if (all.length) { failed = true; continue; }
   if (command === 'check') console.log(`${safe(f)}: fine`);
-  else if (command === 'render') console.log(JSON.stringify(result.look, null, 2));
   else for (const d of preset.values) console.log(safe(`${d.key} (${d.type}) = ${d.default}${d.type === 'number' ? `, ${d.min} to ${d.max}` : d.options ? `, one of: ${d.options.join(', ')}` : ''}${d.label ? `  ${d.label}` : ''}`));
 }
 process.exit(failed ? 1 : 0);

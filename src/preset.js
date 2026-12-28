@@ -3,9 +3,12 @@
 // as a list, each with a place in the text.
 import { LineCounter, isAlias, isMap, isScalar, isSeq, parseDocument, visit } from 'yaml';
 import { FormulaError, compileFormula, suggest } from './formula.js';
+import { NAME, toName } from './names.js';
 import { CURVES, PHOTO, SETTINGS } from './settings.js';
 
-export const LIMITS = Object.freeze({ fileSize: 64 * 1024, nesting: 40, extends: 8, values: 50, options: 50, text: 200, points: 16, gap: 0.01 });
+export const API_VERSION = 'pandora/v1';
+
+export const LIMITS = Object.freeze({ fileSize: 64 * 1024, nesting: 40, files: 20, extends: 8, values: 50, options: 50, text: 200, points: 16, gap: 0.01 });
 
 const BY_PATH = new Map(SETTINGS.map((s) => [s.path.join('.'), s]));
 const GROUPS = new Map(); // '' | 'mixer' | 'mixer.red' ... -> names allowed inside
@@ -53,6 +56,7 @@ function open(text, file, errors) {
 
   const doc = parseDocument(text, { lineCounter: lines, prettyErrors: false, version: '1.2', schema: 'core' });
   for (const e of [...doc.errors, ...doc.warnings]) {
+    if (e.code === 'MULTIPLE_DOCS') { report('One preset per file. Put the part after "---" in a file of its own.', e.pos[0]); continue; }
     const formula = /^[^\n#]*:\s*=/.test(text.slice(text.lastIndexOf('\n', e.pos[0] - 1) + 1).split('\n')[0]);
     report(e.message.replace(/\.?$/, '.') + (formula ? ' If the formula contains ": " or " #", put quotes around all of it.' : ''), e.pos[0]);
   }
@@ -61,7 +65,7 @@ function open(text, file, errors) {
     if (isAlias(n) || n?.anchor) report('Anchors and aliases (& and *) are not supported. Use values instead.', n.range?.[0]);
     else if (n?.tag && n.srcToken?.type !== undefined) report('Tags (!) are not supported.', n.range?.[0]);
   });
-  if (doc.contents && !isMap(doc.contents) && !(isScalar(doc.contents) && doc.contents.value === null)) report('A Pandora file starts with settings, like "name: My look".', doc.contents.range?.[0]);
+  if (doc.contents && !isMap(doc.contents) && !(isScalar(doc.contents) && doc.contents.value === null)) report(`A Pandora file starts with "apiVersion: ${API_VERSION}".`, doc.contents.range?.[0]);
   else if (isMap(doc.contents)) src.root = doc.contents;
   return src;
 }
@@ -201,28 +205,32 @@ function readCurves(node, src, scope, out) {
   }
 }
 
-const TOP = new Set(['pandora', 'name', 'description', 'extends', 'values', 'look']);
+const TOP = new Set(['apiVersion', 'kind', 'metadata', 'spec']), METADATA = new Set(['name', 'description']), SPEC = new Set(['extends', 'values', 'look']);
 
 /**
  * compile(text, { file, load }) -> { preset, errors }.
  * load(path) gives the text of a file named in `extends`, or null.
  * preset is null when there are errors, else:
  *   { name, description, values: [{ key, type, default, label, min, max, options }],
+ *     sets: the settings it has, like ['contrast', 'curves.rgb'], at: the place of its name,
  *     render({ values, photo }) -> { look, errors } }
  */
 export function compile(source, { file = 'preset.yaml', load = () => null } = {}) {
   const errors = [], values = new Map(), look = { settings: new Map(), curves: new Map() };
-  let name = '', description = '';
+  let name = '', description = '', place = null;
 
   function read(content, path, chain) {
     const src = open(content, path, errors);
     if (errors.length) return;
-    const top = new Map(entries(src.root, src, TOP, 'A Pandora file').map(([k, v]) => [k, v]));
-    const version = top.get('pandora');
-    if (!isScalar(version) || version.value !== 1) { src.report('Start the file with "pandora: 1", the version of the format.', version?.range?.[0]); return; }
+    const version = src.root?.get('apiVersion', true);
+    if (!isScalar(version) || version.value !== API_VERSION) { src.report(`Start the file with "apiVersion: ${API_VERSION}".`, version?.range?.[0]); return; }
+    const map = (node, known, what) => new Map(entries(node ?? null, src, known, what).map(([k, v]) => [k, v]));
+    const top = map(src.root, TOP, 'A Pandora file'), kind = top.get('kind');
+    if (!isScalar(kind) || kind.value !== 'Preset') { src.report('The second line is "kind: Preset".', kind?.range?.[0]); return; }
+    const meta = map(top.get('metadata'), METADATA, '"metadata"'), spec = map(top.get('spec'), SPEC, '"spec"');
 
-    if (!isEmpty(top.get('extends') ?? null)) {
-      const node = top.get('extends'), to = isScalar(node) ? resolvePath(path, node.value) : null;
+    if (!isEmpty(spec.get('extends') ?? null)) {
+      const node = spec.get('extends'), to = isScalar(node) ? resolvePath(path, node.value) : null;
       if (!to) { src.report('"extends" is the path of one file in the same folder or project, like base/film.yaml.', node.range?.[0]); return; }
       if (chain.includes(to)) { src.report('These presets extend each other in a circle.', node.range[0]); return; }
       if (chain.length > LIMITS.extends) { src.report(`Presets can extend each other at most ${LIMITS.extends} times.`, node.range[0]); return; }
@@ -231,17 +239,23 @@ export function compile(source, { file = 'preset.yaml', load = () => null } = {}
       read(parent, to, [...chain, to]);
       if (errors.length) return;
     }
-    name = text(top.get('name') ?? null, src, 'The name', 40);
-    description = text(top.get('description') ?? null, src, 'The description', 500);
-    readValues(top.get('values') ?? null, src, values);
+    name = text(meta.get('name') ?? null, src, 'The name');
+    const at = meta.get('name')?.range?.[0] ?? top.get('metadata')?.range?.[0];
+    if (!name) src.report('Give it a name under "metadata", like "name: night-street".', at);
+    else if (!NAME.test(name)) src.report(`A name has small letters, numbers and dashes, at most 40, like "${toName(name)}".`, at);
+    const spot = [];
+    src.reportTo(spot, '', at);
+    place = { line: spot[0].line, column: spot[0].column };
+    description = text(meta.get('description') ?? null, src, 'The description', 500);
+    readValues(spec.get('values') ?? null, src, values);
     if (errors.length) return; // or every formula that uses a broken value complains too
     const scope = { values: new Map([...values].map(([k, d]) => [k, formulaType(d.type)])), photo: PHOTO_TYPES };
-    readLook(top.get('look') ?? null, src, scope, look);
+    readLook(spec.get('look') ?? null, src, scope, look);
   }
 
   read(String(source).replace(/^\uFEFF/, ''), file, [file]);
   if (errors.length) return { preset: null, errors };
-  return { preset: { name, description, values: [...values.values()].map((d) => ({ ...d })), render: (input) => render(values, look, input) }, errors };
+  return { preset: { name, description, values: [...values.values()].map((d) => ({ ...d })), sets: [...look.settings.keys(), ...[...look.curves.keys()].map((c) => `curves.${c}`)], at: place, render: (input) => render(values, look, input) }, errors };
 }
 
 function render(defs, look, { values: given = {}, photo: facts = {} } = {}) {

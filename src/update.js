@@ -1,6 +1,7 @@
 // Changes settings inside a Pandora file and leaves the rest of the text as it
 // was: comments, formulas, spacing. The result is checked, not trusted.
 import { isMap, isScalar, parseDocument } from 'yaml';
+import { toName } from './names.js';
 import { compile } from './preset.js';
 import { CURVES, SETTINGS } from './settings.js';
 
@@ -54,11 +55,11 @@ function put(text, path, value) {
 export function update(text, changes, { values, photo, ...where } = {}) {
   const start = compile(text, where).preset?.render({ values, photo }).look;
   if (!start) return null;
-  const list = SETTINGS.filter((s) => Number.isFinite(changes[s.key]) && changes[s.key] !== start[s.key]).map((s) => [['look', ...s.path], String(changes[s.key])]);
+  const list = SETTINGS.filter((s) => Number.isFinite(changes[s.key]) && changes[s.key] !== start[s.key]).map((s) => [['spec', 'look', ...s.path], String(changes[s.key])]);
   if (changes.curves !== undefined) {
     for (const [name, c] of Object.entries(CURVES)) {
       const want = points(changes.curves?.[c] ?? LINE);
-      if (want !== points(start.curves?.[c] ?? LINE)) list.push([['look', 'curves', name], want]);
+      if (want !== points(start.curves?.[c] ?? LINE)) list.push([['spec', 'look', 'curves', name], want]);
     }
   }
   let out = text;
@@ -71,4 +72,11 @@ export function update(text, changes, { values, photo, ...where } = {}) {
   const right = end && SETTINGS.every(({ key }) => end[key] === (Number.isFinite(changes[key]) ? changes[key] : start[key])) &&
     Object.values(CURVES).every((c) => points(end.curves?.[c] ?? LINE) === points((changes.curves === undefined ? start : changes).curves?.[c] ?? LINE));
   return right ? out : null;
+}
+
+/** The same text under another name, or null when it has no place for one. */
+export function rename(text, name) {
+  if (parseDocument(text, { version: '1.2', schema: 'core' }).errors.length) return null;
+  const out = put(text, ['metadata', 'name'], toName(name));
+  return out !== null && !parseDocument(out, { version: '1.2', schema: 'core' }).errors.length ? out : null;
 }
