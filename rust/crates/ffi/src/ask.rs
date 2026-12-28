@@ -171,7 +171,7 @@ fn about() -> Json {
     let l = &engine::LIMITS;
     json!({
         "apiVersion": engine::API_VERSION, "kinds": [engine::Kind::Preset.name(), engine::Kind::Mask.name()],
-        "limits": { "fileSize": l.file_size, "nesting": l.nesting, "files": l.files, "masks": l.masks, "extends": l.extends, "values": l.values, "options": l.options, "text": l.text, "points": l.points, "gap": l.gap },
+        "limits": { "fileSize": l.file_size, "nesting": l.nesting, "files": l.files, "masks": l.masks, "extends": l.extends, "values": l.values, "options": l.options, "text": l.text, "points": l.points, "gap": l.gap, "errors": l.errors },
         "settings": list(engine::settings()), "maskSettings": list(engine::mask_settings()),
         "curves": engine::CURVES.iter().map(|(k, v)| ((*k).to_string(), json!(v))).collect::<Map<_, _>>(),
         "photo": engine::PHOTO.iter().map(|(k, t)| ((*k).to_string(), json!(t.name()))).collect::<Map<_, _>>(),

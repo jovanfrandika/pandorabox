@@ -20,6 +20,8 @@ pub struct Limits {
     pub text: usize,
     pub points: usize,
     pub gap: f64,
+    /// More mistakes than this are not looked for.
+    pub errors: usize,
 }
 pub const LIMITS: Limits = Limits {
     file_size: 64 * 1024,
@@ -32,6 +34,7 @@ pub const LIMITS: Limits = Limits {
     text: 200,
     points: 16,
     gap: 0.01,
+    errors: 50,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -281,7 +284,9 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn report(&mut self, message: impl Into<String>, at: usize) {
-        self.errors.push(self.src.place(at).problem(message));
+        if self.errors.len() < LIMITS.errors {
+            self.errors.push(self.src.place(at).problem(message));
+        }
     }
 
     /// Name, value and place of each entry of a map; reports names not in `known`.
@@ -293,6 +298,9 @@ impl Reader<'_> {
         };
         let mut out = vec![];
         for (key, value) in map {
+            if self.errors.len() >= LIMITS.errors {
+                break;
+            }
             let name = key.key();
             match known {
                 Some(k) if !k.contains(&name.as_str()) => self.report(

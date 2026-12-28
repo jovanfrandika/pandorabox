@@ -126,6 +126,19 @@ jobs:
           tool: cargo-audit
       - run: cargo audit
         if: runner.os == 'Linux'
+      - name: The package with the engine in it
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: npm run test:package && npm pack
+        env:
+          WITH_RUST: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux'
+        with:
+          name: package
+          path: pandorabox-*.tgz
+          if-no-files-found: error
+          retention-days: 7
 
   release: # a new version in package.json becomes a tag and a release, once everything above is green
     if: github.event_name == 'push'
@@ -134,13 +147,30 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      id-token: write # both for the proof of where the package was built
+      attestations: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - env:
+      - id: v
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$(node -p 'require("./package.json").version')"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then echo "$tag is already there."; exit 0; fi
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.v.outputs.tag
+        with: # built and tested in the job "rust"
+          name: package
+          path: package
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.v.outputs.tag
+        with:
+          subject-path: package/*.tgz
+      - if: steps.v.outputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: gh release create "$TAG" package/*.tgz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes

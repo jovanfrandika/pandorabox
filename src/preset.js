@@ -8,7 +8,7 @@ import { CURVES, MASK_SETTINGS, PHOTO, SETTINGS, SHAPES } from './settings.js';
 
 export const API_VERSION = 'pandora/v1', KINDS = Object.freeze(['Preset', 'Mask']);
 
-export const LIMITS = Object.freeze({ fileSize: 64 * 1024, nesting: 40, files: 20, masks: 8, extends: 8, values: 50, options: 50, text: 200, points: 16, gap: 0.01 });
+export const LIMITS = Object.freeze({ fileSize: 64 * 1024, nesting: 40, files: 20, masks: 8, extends: 8, values: 50, options: 50, text: 200, points: 16, gap: 0.01, errors: 50 });
 
 const BY_PATH = new Map(SETTINGS.map((s) => [s.path.join('.'), s]));
 const GROUPS = new Map(); // '' | 'mixer' | 'mixer.red' ... -> names allowed inside
@@ -41,6 +41,7 @@ export function resolvePath(from, to) {
 function open(text, file, errors) {
   const lines = new LineCounter();
   const reportTo = (list, message, at = 0) => {
+    if (list.length >= LIMITS.errors) return; // more are not looked for
     const { line, col } = lines.linePos(Math.min(at, text.length));
     list.push({ message, file, line: Math.max(1, line), column: Math.max(1, col) });
   };

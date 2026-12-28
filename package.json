@@ -1,6 +1,6 @@
 {
   "name": "pandorabox",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "The engine for Pandora files: photo presets in YAML, with values and formulas.",
@@ -11,6 +11,8 @@
   },
   "exports": {
     ".": "./src/index.js",
+    "./engine": "./rust/engine.js",
+    "./pandora.wasm": "./rust/pandora.wasm",
     "./examples/*": "./examples/*"
   },
   "bin": {
@@ -20,7 +22,9 @@
     "src",
     "bin",
     "docs",
-    "examples"
+    "examples",
+    "rust/engine.js",
+    "rust/pandora.wasm"
   ],
   "engines": {
     "node": ">=22"
@@ -32,7 +36,7 @@
     "fuzz": "node test/fuzz.mjs",
     "same": "node test/same.mjs",
     "rust:build": "cd rust && cargo build --release -p pandorabox",
-    "rust:wasm": "cd rust && cargo build --release -p pandora-ffi --target wasm32-unknown-unknown && node -e \"fs.copyFileSync('target/wasm32-unknown-unknown/release/pandora_ffi.wasm', 'pandora.wasm')\"",
+    "rust:wasm": "node rust/wasm.mjs",
     "golden": "node test/golden.mjs --write",
     "check": "node bin/pandorabox.js check examples/*.yaml examples/base/*.yaml examples/masks/*.yaml"
   },

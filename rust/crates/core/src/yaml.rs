@@ -3,6 +3,7 @@ use crate::formula::Val;
 use crate::js;
 use crate::preset::{Problem, API_VERSION, LIMITS};
 use saphyr_parser::{Event, Parser, ScalarStyle, Span};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 /// A place in a file, ready to be reported.
@@ -95,6 +96,8 @@ impl Node {
 
 pub struct Source {
     pub chars: Vec<char>,
+    /// Where each line starts.
+    lines: Vec<usize>,
     file: Rc<str>,
     pub root: Option<Node>,
 }
@@ -104,24 +107,25 @@ struct Wrong(String, usize);
 
 impl Source {
     pub fn place(&self, at: usize) -> Place {
-        let before = &self.chars[..at.min(self.chars.len())];
-        let line = before.iter().filter(|c| **c == '\n').count() + 1;
-        let start = before.iter().rposition(|c| *c == '\n').map_or(0, |p| p + 1);
+        let at = at.min(self.chars.len());
+        let line = self.lines.partition_point(|start| *start <= at);
         Place {
             file: self.file.clone(),
             line,
-            column: before[start..].iter().map(|c| c.len_utf16()).sum::<usize>() + 1,
+            column: self.chars[self.lines[line - 1]..at].iter().map(|c| c.len_utf16()).sum::<usize>() + 1,
         }
     }
     pub fn open(text: &str, file: &str, errors: &mut Vec<Problem>) -> Source {
+        let chars: Vec<char> = text.chars().collect();
         let mut src = Source {
-            chars: text.chars().collect(),
+            lines: line_starts(&chars),
+            chars,
             file: file.into(),
             root: None,
         };
-        match refuse(&src.chars, text).map_or_else(|| parse(text, &src.chars), |w| Err(vec![w])) {
+        match refuse(&src.chars, text).map_or_else(|| parse(text, &src.chars, &src.lines), |w| Err(vec![w])) {
             Ok(root) => src.root = root,
-            Err(list) => errors.extend(list.iter().map(|w| src.place(w.1).problem(w.0.clone()))),
+            Err(list) => errors.extend(list.iter().take(LIMITS.errors).map(|w| src.place(w.1).problem(w.0.clone()))),
         }
         if errors.is_empty() {
             match &src.root {
@@ -135,6 +139,11 @@ impl Source {
         }
         src
     }
+}
+
+fn line_starts(chars: &[char]) -> Vec<usize> {
+    let after = |(i, c): (usize, &char)| (*c == '\n').then_some(i + 1);
+    std::iter::once(0).chain(chars.iter().enumerate().filter_map(after)).collect()
 }
 
 /// Files that would only cost time.
@@ -172,18 +181,22 @@ fn refuse(chars: &[char], text: &str) -> Option<Wrong> {
 }
 
 enum Open {
-    Map(Vec<(Node, Node)>, Option<Node>),
+    /// Its entries, the key that waits for its value, and all keys so far.
+    Map(Vec<(Node, Node)>, Option<Node>, HashSet<Key>),
     Seq(Vec<Node>),
 }
 
 /// Text -> the tree of its one document.
-fn parse(text: &str, chars: &[char]) -> Result<Option<Node>, Vec<Wrong>> {
+fn parse(text: &str, chars: &[char], lines: &[usize]) -> Result<Option<Node>, Vec<Wrong>> {
     let mut wrong = vec![];
     // Where each one starts, and whether it has brackets.
     let mut stack: Vec<(usize, bool, Open)> = vec![];
     let mut root = None;
     let mut documents = 0;
     for event in Parser::new_from_str(text) {
+        if wrong.len() >= LIMITS.errors {
+            return Err(wrong);
+        }
         let (event, span): (Event, Span) = match event {
             Ok(e) => e,
             Err(e) => {
@@ -222,7 +235,7 @@ fn parse(text: &str, chars: &[char]) -> Result<Option<Node>, Vec<Wrong>> {
             }
             Event::Scalar(v, ScalarStyle::Plain, ..) if v.is_empty() && at >= end => {
                 // A key that is not there is where its colon is.
-                let key = matches!(stack.last(), Some((_, _, Open::Map(_, None))));
+                let key = matches!(stack.last(), Some((_, _, Open::Map(_, None, _))));
                 let at = if key { at } else { nothing(chars, at) };
                 Node {
                     at,
@@ -248,7 +261,7 @@ fn parse(text: &str, chars: &[char]) -> Result<Option<Node>, Vec<Wrong>> {
                 kind: Kind::Null,
             },
             Event::MappingStart(..) => {
-                stack.push((at, end > at, Open::Map(vec![], None)));
+                stack.push((at, end > at, Open::Map(vec![], None, HashSet::new())));
                 continue;
             }
             Event::SequenceStart(..) => {
@@ -267,7 +280,7 @@ fn parse(text: &str, chars: &[char]) -> Result<Option<Node>, Vec<Wrong>> {
                 // The parser counts spaces and comments after the bracket too.
                 let end = if flow && matches!(chars.get(at), Some(']' | '}')) { at + 1 } else { end };
                 let kind = match open {
-                    Open::Map(m, _) => Kind::Map(m),
+                    Open::Map(m, ..) => Kind::Map(m),
                     Open::Seq(s) => Kind::Seq(s),
                 };
                 Node { at: start, end, flow, kind }
@@ -279,7 +292,7 @@ fn parse(text: &str, chars: &[char]) -> Result<Option<Node>, Vec<Wrong>> {
         if (done.flow || quoted) && !in_brackets {
             // The parser is less strict here than YAML is.
             let parent = match stack.last() {
-                Some((_, _, Open::Map(m, key))) => m.first().map(|(k, _)| k.at).or(key.as_ref().map(|k| k.at)),
+                Some((_, _, Open::Map(m, key, _))) => m.first().map(|(k, _)| k.at).or(key.as_ref().map(|k| k.at)),
                 Some((at, _, Open::Seq(_))) => Some(*at),
                 None => None,
             };
@@ -290,15 +303,15 @@ fn parse(text: &str, chars: &[char]) -> Result<Option<Node>, Vec<Wrong>> {
         match stack.last_mut() {
             None => root = Some(done),
             Some((_, _, Open::Seq(s))) => s.push(done),
-            Some((_, _, Open::Map(m, key))) => match key.take() {
+            Some((_, _, Open::Map(m, key, all))) => match key.take() {
                 Some(k) => m.push((k, done)),
                 None => {
-                    let line = chars[..done.at].iter().rposition(|c| *c == '\n').map_or(0, |p| p + 1);
+                    let line = lines[lines.partition_point(|start| *start <= done.at) - 1];
                     let front = &chars[line..done.at];
                     if front.contains(&'\t') && front.iter().all(|c| matches!(c, ' ' | '\t')) && !in_brackets {
                         wrong.push(Wrong("Use spaces, not tabs, in front of a line.".into(), done.at));
                     }
-                    if done.is_scalar() && m.iter().any(|(k, _)| same(k, &done)) {
+                    if Key::of(&done).is_some_and(|k| !all.insert(k)) {
                         wrong.push(Wrong("Map keys must be unique.".into(), done.at));
                     }
                     *key = Some(done);
@@ -345,11 +358,25 @@ fn loose_line(chars: &[char], parent: usize, from: usize, to: usize) -> Option<u
     })
 }
 
-fn same(a: &Node, b: &Node) -> bool {
-    match (&a.kind, &b.kind) {
-        (Kind::Null, Kind::Null) => true,
-        (Kind::Is(a), Kind::Is(b)) => a == b,
-        _ => false,
+/// A key, to find the same one again.
+#[derive(PartialEq, Eq, Hash)]
+enum Key {
+    Null,
+    Text(String),
+    Number(u64),
+    YesNo(bool),
+}
+impl Key {
+    /// None for a map or a list, and for a number that is not one: it is never the same.
+    fn of(n: &Node) -> Option<Key> {
+        Some(match &n.kind {
+            Kind::Null => Key::Null,
+            Kind::Is(Val::Text(s)) => Key::Text(s.clone()),
+            Kind::Is(Val::Number(n)) if n.is_nan() => return None,
+            Kind::Is(Val::Number(n)) => Key::Number((n + 0.0).to_bits()), // -0 is 0
+            Kind::Is(Val::YesNo(b)) => Key::YesNo(*b),
+            _ => return None,
+        })
     }
 }
 
