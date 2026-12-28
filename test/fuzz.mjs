@@ -2,7 +2,8 @@
 // the ranges, or disagree with itself. SEED=n repeats a run, TIME=seconds.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CURVES, FUNCTIONS, PHOTO, SETTINGS, compile, update, write } from '../src/index.js';
+import { CURVES, FUNCTIONS, PHOTO, SETTINGS, apply, compile, update, write } from '../src/index.js';
+import { file as whole } from './kit.js';
 
 const SEED = Number(process.env.SEED ?? Date.now()) >>> 0, END = Date.now() + (Number(process.env.TIME) || 30) * 1000;
 let seed = SEED;
@@ -44,7 +45,7 @@ try {
       for (let k = 1 + int(5); k; k--) { const at = int(text.length); text = text.slice(0, at) + (r() < 0.7 ? pick(BITS) : '') + text.slice(at + int(5)); }
     } else { // right by construction
       const lines = SETTINGS.filter((s) => s.path.length === 1 && r() < 0.3).map((s) => `  ${s.path[0]}: = ${formula('number')}`).filter((l) => l.length < 480);
-      text = `pandora: 1\nvalues:\n  a: ${int(100)}\n  b: ${r() < 0.5}\nlook:\n${lines.join('\n')}\n`;
+      text = whole(`values:\n  a: ${int(100)}\n  b: ${r() < 0.5}\nlook:\n${lines.join('\n')}\n`);
       assert.deepEqual(compile(text).errors, [], 'a right formula was refused');
     }
     const start = performance.now(), { preset, errors } = compile(text, { file, load }), facts = photo();
@@ -54,6 +55,13 @@ try {
     if (out) {
       assert.equal(!out.look, out.errors.length > 0);
       assert.deepEqual(preset.render({ photo: facts }), out, 'not the same twice');
+    }
+    // On top of another file: its own settings win, the rest is what was there.
+    const under = pick(files), both = apply([{ file: under, text: texts[under] }, { file, text }], { photo: facts, load });
+    assert.equal(!both.look, both.errors.length > 0);
+    if (both.look) {
+      inRange(both.look);
+      for (const { key } of SETTINGS) assert.equal(both.look[key], both.files[preset.sets.includes(key) ? 1 : 0].look[key], `applied ${key}`);
     }
     if (out?.look) {
       fine++;

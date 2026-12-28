@@ -1,9 +1,11 @@
-pandora: 1
-name: Clean RAW
-description: A starting point that adapts to the camera settings of each photo.
-
-look:
-  sharpen: = if(photo.raw ?? false, 35, 10)
-  noise: = ramp(log2(photo.iso ?? 100), log2(400), log2(12800), 0, 60)
-  noiseColour: = ramp(log2(photo.iso ?? 100), log2(400), log2(12800), 10, 70)
-  clarity: = if(photo.focalLength > 70, 5, 12)
+apiVersion: pandora/v1
+kind: Preset
+metadata:
+  name: clean-raw
+  description: A starting point that adapts to the camera settings of each photo.
+spec:
+  look:
+    sharpen: = if(photo.raw ?? false, 35, 10)
+    noise: = ramp(log2(photo.iso ?? 100), log2(400), log2(12800), 0, 60)
+    noiseColour: = ramp(log2(photo.iso ?? 100), log2(400), log2(12800), 10, 70)
+    clarity: = if(photo.focalLength > 70, 5, 12)
