@@ -30,3 +30,18 @@ export const PHOTO = Object.freeze({
   iso: 'number', aperture: 'number', shutter: 'number', focalLength: 'number',
   width: 'number', height: 'number', camera: 'text', lens: 'text', raw: 'yes/no',
 });
+
+/** What a mask can change in its area. These add to the settings of the photo. */
+export const MASK_SETTINGS = Object.freeze(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temperature', 'tint',
+  'saturation', 'texture', 'clarity', 'dehaze', 'sharpen'].map((key) => Object.freeze({ path: [key], key, min: -100, max: 100 })));
+
+// The shapes of a mask. Places are [across, down] in % of the photo's width and
+// height; a size is in % of its longer side, so a circle is one on any photo.
+const place = { min: -400, max: 500, unit: '%', pair: true };
+export const SHAPES = Object.freeze({
+  linear: { from: place, to: place },
+  radial: {
+    at: { ...place, default: [50, 50] }, size: { min: 0.4, max: 1600, unit: '%', pair: true, one: true },
+    turn: { min: -360, max: 360, default: 0 }, feather: { min: 0, max: 100, default: 50 },
+  },
+});

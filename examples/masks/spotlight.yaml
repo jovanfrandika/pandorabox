@@ -1,0 +1,15 @@
+apiVersion: pandora/v1
+kind: Mask
+metadata:
+  name: spotlight
+  description: Darkens everything around the subject.
+spec:
+  values:
+    strength: { default: 35, label: Strength }
+  radial:
+    at: [50%, 45%]
+    size: = if((photo.height ?? 1) > (photo.width ?? 1), 55, 65)   # % of the longer side
+    feather: 80
+  invert: true            # outside the circle, not inside
+  look:
+    exposure: = -values.strength

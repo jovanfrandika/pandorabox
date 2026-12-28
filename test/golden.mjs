@@ -17,9 +17,9 @@ export function golden() {
     const { preset, errors } = compile(load(file), { file, load });
     if (!preset) throw new Error(`${file}: ${errors[0].message}`);
     out[file] = Object.fromEntries(Object.entries(PHOTOS).map(([name, photo]) => {
-      const { look, errors: problems } = preset.render({ photo });
+      const { look, shape, errors: problems } = preset.render({ photo });
       if (!look) throw new Error(`${file}: ${problems[0].message}`);
-      return [name, Object.fromEntries(Object.entries(look).filter(([, v]) => v))];
+      return [name, { ...Object.fromEntries(Object.entries(look).filter(([, v]) => v)), ...(shape && { shape }) }];
     }));
   }
   return out;

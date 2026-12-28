@@ -2,7 +2,7 @@
 // the ranges, or disagree with itself. SEED=n repeats a run, TIME=seconds.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CURVES, FUNCTIONS, PHOTO, SETTINGS, apply, compile, update, write } from '../src/index.js';
+import { CURVES, FUNCTIONS, PHOTO, SETTINGS, SHAPES, apply, compile, update, write, writeMask } from '../src/index.js';
 import { file as whole } from './kit.js';
 
 const SEED = Number(process.env.SEED ?? Date.now()) >>> 0, END = Date.now() + (Number(process.env.TIME) || 30) * 1000;
@@ -40,7 +40,8 @@ try {
   assert.ok(FUNCTIONS.length);
   while (Date.now() < END) {
     const file = pick(files);
-    if (r() < 0.6) { // damage
+    const masked = texts[file].includes('kind: Mask');
+    if (masked || r() < 0.6) { // damage
       text = texts[file];
       for (let k = 1 + int(5); k; k--) { const at = int(text.length); text = text.slice(0, at) + (r() < 0.7 ? pick(BITS) : '') + text.slice(at + int(5)); }
     } else { // right by construction
@@ -59,11 +60,22 @@ try {
     // On top of another file: its own settings win, the rest is what was there.
     const under = pick(files), both = apply([{ file: under, text: texts[under] }, { file, text }], { photo: facts, load });
     assert.equal(!both.look, both.errors.length > 0);
-    if (both.look) {
+    if (both.look && masked) assert.ok(both.masks.length && both.files[1].look.exposure === both.masks.at(-1).look.exposure);
+    else if (both.look) {
       inRange(both.look);
-      for (const { key } of SETTINGS) assert.equal(both.look[key], both.files[preset.sets.includes(key) ? 1 : 0].look[key], `applied ${key}`);
+      if (!both.masks.length) for (const { key } of SETTINGS) assert.equal(both.look[key], both.files[preset.sets.includes(key) ? 1 : 0].look[key], `applied ${key}`);
     }
-    if (out?.look) {
+    if (out?.shape) {
+      fine++;
+      const { type, invert, ...parts } = out.shape, s = { ...parts, invert };
+      for (const [k, p] of Object.entries(SHAPES[type])) for (const v of [parts[k]].flat()) assert.ok(v >= p.min && v <= p.max, `${k} = ${v}`);
+      const again = compile(writeMask({ name: preset.name, ...out })).preset.render(), near = (a, b) => [a].flat().every((v, i) => Math.abs(v - [b].flat()[i]) < 0.006);
+      assert.deepEqual(again.look, out.look);
+      for (const k of Object.keys(parts)) assert.ok(near(again.shape[k], parts[k]), `written ${k}`);
+      const k = pick(Object.keys(parts)), p = SHAPES[type][k], n = () => Number((p.min + r() * (Math.min(p.max, 200) - p.min)).toFixed(2)), v = p.pair ? [n(), n()] : n();
+      const next = update(text, { exposure: 7, shape: { ...s, [k]: v } }, { file, load, photo: facts });
+      if (next !== null) { const now = compile(next, { file, load }).preset.render({ photo: facts }); assert.equal(now.look.exposure, 7); assert.ok(near(now.shape[k], v), `moved ${k}`); }
+    } else if (out?.look) {
       fine++;
       inRange(out.look);
       const again = compile(write({ name: preset.name, look: out.look }));

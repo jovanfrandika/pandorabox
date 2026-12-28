@@ -1,0 +1,15 @@
+apiVersion: pandora/v1
+kind: Mask
+metadata:
+  name: darken-sky
+  description: Brings back a bright sky. Move "to" down to where the sky ends.
+spec:
+  values:
+    amount: { default: 30, label: Amount }
+  linear:
+    from: [50%, 0%]       # full effect here: across, down
+    to: [50%, 45%]        # no effect from here on
+  look:
+    exposure: = -values.amount
+    highlights: = -values.amount
+    saturation: 10
