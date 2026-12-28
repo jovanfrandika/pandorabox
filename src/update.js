@@ -15,10 +15,12 @@ const nested = (path, value, indent) => path.map((p, i) => `${i ? `\n${indent}${
 const flow = (path, value) => path.reduceRight((v, p, i) => (i ? `{ ${p}: ${v} }` : `${p}: ${v}`), value);
 
 /** Where a pair stops, not counting comments after it. */
-function endOf(pair, text) {
-  const v = pair.value;
-  if (v && !v.flow && v.items?.length) return isMap(v) ? endOf(v.items.at(-1), text) : v.range[0] + text.slice(v.range[0], v.range[1]).trimEnd().length;
-  return v && v.range[1] > v.range[0] ? v.range[1] : text.indexOf(':', pair.key.range[1]) + 1;
+function endOf({ key, value: v }, text) {
+  if (v && !v.flow && v.items?.length) {
+    const last = v.items.at(-1);
+    return isMap(v) ? endOf(last, text) : Math.max(endOf({ key, value: last }, text), last.range[0]);
+  }
+  return v && v.range[1] > v.range[0] ? v.range[0] + text.slice(v.range[0], v.range[1]).trimEnd().length : text.indexOf(':', key.range[1]) + 1;
 }
 
 function put(text, path, value) {
@@ -35,7 +37,7 @@ function put(text, path, value) {
     }
     const v = pair.value, colon = text.indexOf(':', pair.key.range[1]) + 1, empty = !v || (isScalar(v) && v.range[0] === v.range[1]);
     if (i === path.length - 1) {
-      return empty ? splice(text, colon, colon, ` ${value}`) : splice(text, v.range[0], v.range[0] + text.slice(v.range[0], v.range[1]).trimEnd().length, value);
+      return empty ? splice(text, colon, colon, ` ${value}`) : splice(text, v.range[0], Math.max(endOf(pair, text), v.range[0]), value);
     }
     const rest = path.slice(i + 1);
     if (empty) {

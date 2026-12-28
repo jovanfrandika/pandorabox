@@ -69,3 +69,11 @@ test('another name, and nothing else', () => {
   assert.equal(rename('a: {', 'x'), null);
   assert.equal(rename('', 'x'), null);
 });
+
+test('a comment after the last point of a curve stays when the curve changes', () => {
+  const head = 'apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    curves:\n      rgb:\n';
+  const curves = { rgb: [[0, 0.2], [1, 1]], r: null, g: null, b: null };
+  for (const after of ['', ' #', ' # my note', ' # my note\n    contrast: 5\n', '\n        # below\n    contrast: 5\n']) {
+    assert.equal(update(`${head}        - [0, 0.1]\n        - [1, 0.9]${after}`, { curves }), `${head}        [[0, 0.2], [1, 1]]${after}`);
+  }
+});
