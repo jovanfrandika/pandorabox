@@ -1,6 +1,8 @@
 //! One function for other languages: a question as JSON in, the answer as JSON
 //! out. This is the only place in the engine with unsafe code.
 mod ask;
+#[cfg(feature = "draw")]
+mod numbers;
 pub use ask::ask;
 
 /// Bytes that the caller owns until pandora_free.
@@ -8,6 +10,16 @@ pub use ask::ask;
 pub struct Bytes {
     pub ptr: *mut u8,
     pub len: usize,
+}
+
+impl Bytes {
+    fn from(v: Vec<u8>) -> Bytes {
+        let v = v.into_boxed_slice();
+        Bytes {
+            len: v.len(),
+            ptr: Box::into_raw(v).cast(),
+        }
+    }
 }
 
 /// Room for `len` bytes, all zero.
@@ -35,10 +47,5 @@ pub unsafe extern "C" fn pandora_free(ptr: *mut u8, len: usize) {
 #[no_mangle]
 pub unsafe extern "C" fn pandora_ask(ptr: *const u8, len: usize, out: *mut Bytes) {
     let question = if len == 0 { &[] } else { std::slice::from_raw_parts(ptr, len) };
-    let answer = ask(question).into_boxed_slice();
-    let len = answer.len();
-    out.write(Bytes {
-        ptr: Box::into_raw(answer).cast(),
-        len,
-    });
+    out.write(Bytes::from(ask(question)));
 }

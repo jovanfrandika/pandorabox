@@ -99,6 +99,60 @@ impl Look {
     }
 }
 
+/// How many numbers there are before the curves, see Look::numbers.
+pub const NUMBERS: usize = 256;
+
+impl Look {
+    /// Everything for a shader, as one list. At most eight masks.
+    ///
+    /// 0 the 13 settings that masks have too; 13 brightness, fade, vibrance, hue,
+    /// vignette, grain, noise, colour noise, balance; 22 are there curves, a mixer,
+    /// grading (0 or 1), and how many masks; 28 the mixer, 8 x 3; 52 grading, 4 x 3;
+    /// 64 masks, 8 x 24: kind (1 linear, 2 radial), inverted, turn, feather, four
+    /// numbers for its place, its 13 settings. Then the curves: 1024 x 4.
+    pub fn numbers(&self) -> Vec<f32> {
+        let yes = |b: bool| f32::from(u8::from(b));
+        let masks = &self.masks[..self.masks.len().min(8)];
+        let mut out = self.main.to_vec();
+        out.extend([
+            self.brightness,
+            self.fade,
+            self.vibrance,
+            self.hue,
+            self.vignette,
+            self.grain,
+            self.noise,
+            self.noise_colour,
+            self.balance,
+        ]);
+        out.extend([
+            yes(self.curves.is_some()),
+            yes(self.mix.is_some()),
+            yes(self.grade.is_some()),
+            masks.len() as f32,
+            0.0,
+            0.0,
+        ]);
+        out.extend(self.mix.unwrap_or_default().as_flattened());
+        out.extend(self.grade.unwrap_or_default().as_flattened());
+        for m in masks {
+            let (kind, turn, feather, place) = match &m.shape {
+                Shape::Linear { from, to } => (1.0, 0.0, 0.0, [from[0], from[1], to[0], to[1]]),
+                Shape::Radial { at, r, turn, feather } => (2.0, *turn, *feather, [at[0], at[1], r[0], r[1]]),
+            };
+            out.extend([kind, yes(m.invert), turn, feather]);
+            out.extend(place);
+            out.extend(m.delta);
+            out.extend([0.0; 3]);
+        }
+        out.resize(NUMBERS, 0.0);
+        for [r, g, b] in self.curves.iter().flatten() {
+            out.extend([*r, *g, *b, 1.0]);
+        }
+        out
+    }
+}
+
 fn read_mask(m: &Value, w: usize, h: usize) -> Result<Mask, String> {
     let (s, long) = (&m["shape"], w.max(h) as f64);
     let pair = |k: &str| -> Result<[f64; 2], String> {

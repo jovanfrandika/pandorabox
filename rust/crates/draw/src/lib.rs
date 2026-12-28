@@ -4,5 +4,5 @@ mod look;
 mod maps;
 
 pub use draw::draw;
-pub use look::Look;
-pub use maps::Photo;
+pub use look::{Look, NUMBERS};
+pub use maps::{surroundings, Photo, Surroundings};

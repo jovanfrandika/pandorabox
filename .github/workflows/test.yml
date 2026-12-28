@@ -99,7 +99,7 @@ jobs:
       - name: Build
         run: npm --prefix .. run rust:build && npm --prefix .. run rust:wasm
       - name: Its own tests, and the pictures drawn by the app
-        run: cargo test --release --locked
+        run: cargo test --release --locked --all-features
       - name: The tests of the JavaScript engine
         run: npm --prefix .. test
         env:
@@ -110,10 +110,10 @@ jobs:
           SEED: ${{ github.run_id }}
       - name: Style
         if: runner.os == 'Linux'
-        run: cargo fmt --check && cargo clippy --release --all-targets --locked -- -D warnings
+        run: cargo fmt --check && cargo clippy --release --all-targets --all-features --locked -- -D warnings
       - name: Still fits an iPhone
         if: runner.os == 'Linux'
-        run: cargo check --locked --target aarch64-apple-ios -p pandora-core -p pandora-draw
+        run: cargo check --locked --target aarch64-apple-ios -p pandora-ffi --all-features
       - name: Damaged photos, a new set every run
         if: runner.os == 'Linux'
         run: cargo test --release --locked -p pandora-photo damaged
