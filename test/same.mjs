@@ -12,7 +12,7 @@ const { r, int, pick, SEED } = random(), END = Date.now() + (Number(process.env.
 // The place of a key after "? " is another one too.
 const OWN = /^(This file is|Too many brackets|One preset or mask|A Pandora file|Start the file|The second line|"|A |The |Give |These |Presets |Cannot find|Unknown|Expected|There is|Write |Only |This (formula|text|fallback)|[a-z0-9]+\(\) needs)/;
 // The two parsers disagree about where something is that is not there.
-const place = (e) => (/^One preset or mask|needs a default|needs one number/.test(e.message) ? { ...e, column: 0 } : /has no "(null)?"\.|^The name of a value/.test(e.message) ? e.message : e);
+const place = (e) => (/^One preset or mask/.test(e.message) || /needs a default|needs one number/.test(e.message) ? { ...e, column: 0 } : /has no "(null)?"\./.test(e.message) || e.message.startsWith('The name of a value') ? e.message : e);
 // Not YAML, but the parser of the JavaScript engine lets it through.
 const STRICTER = /^(Simple key expect|Tags)/;
 const counts = { files: 0, valid: 0, mistakes: 0, yaml: 0, changed: 0 };
