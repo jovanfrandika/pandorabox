@@ -1,15 +1,30 @@
 {
   "name": "pandorabox",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "The engine for Pandora files: photo presets in YAML, with values and formulas.",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/jovanfrandika/pandorabox.git" },
-  "exports": { ".": "./src/index.js", "./examples/*": "./examples/*" },
-  "bin": { "pandorabox": "bin/pandorabox.js" },
-  "files": ["src", "bin", "docs", "examples"],
-  "engines": { "node": ">=22" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jovanfrandika/pandorabox.git"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./examples/*": "./examples/*"
+  },
+  "bin": {
+    "pandorabox": "bin/pandorabox.js"
+  },
+  "files": [
+    "src",
+    "bin",
+    "docs",
+    "examples"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "node --disallow-code-generation-from-strings --test \"test/*.test.js\"",
     "test:package": "node test/package.mjs",
@@ -21,5 +36,7 @@
     "golden": "node test/golden.mjs --write",
     "check": "node bin/pandorabox.js check examples/*.yaml examples/base/*.yaml examples/masks/*.yaml"
   },
-  "dependencies": { "yaml": "2.9.1" }
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
 }

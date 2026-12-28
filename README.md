@@ -132,3 +132,13 @@ CodeQL.
 ## Licence
 
 [MIT](LICENSE)
+
+## Versions
+
+[Semantic versioning](https://semver.org), one number for both engines and the command. Before 1.0:
+
+- **Minor** (0.5.0 to 0.6.0): something works differently: a file that was valid is not any more, a photo looks different, or a function changed.
+- **Patch** (0.5.0 to 0.5.1): fixes and additions that leave existing files and photos as they were.
+
+To release, change `version` in `package.json`, `package-lock.json` and `rust/Cargo.toml` (a test checks that they agree) and merge.
+CI then makes the tag and the release. The version of the file format, `pandora/v1`, is separate.
