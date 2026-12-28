@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Engine for Pandora, a YAML language for photo looks.",
+  "description": "The engine for Pandora files: photo presets in YAML, with values and formulas.",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/jovanfrandika/pandorabox.git" },
   "exports": { ".": "./src/index.js", "./examples/*": "./examples/*" },

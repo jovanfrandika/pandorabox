@@ -1,4 +1,4 @@
-// Every setting of the language. `path` is how it is written in YAML, `key` is
+// Every setting of a Pandora file. `path` is how it is written in YAML, `key` is
 // its name in a finished look, which is flat.
 
 const basic = (key, min = -100, max = 100) => ({ path: [key], key, min, max });
