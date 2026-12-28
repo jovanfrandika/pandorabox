@@ -49,6 +49,8 @@ function open(text, file, errors) {
   if (text.length > LIMITS.fileSize) { report(`This file is too big. The limit is ${LIMITS.fileSize / 1024} KB.`); return src; }
   // The parser calls itself for every level, so refuse absurd nesting first.
   let level = 0;
+  const nul = text.indexOf('\0');
+  if (nul >= 0) { report('This file has a character that cannot be in a text.', nul); return src; }
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '[' || text[i] === '{') { if (++level > LIMITS.nesting) { report('Too many brackets inside each other.', i); return src; } } else if (text[i] === ']' || text[i] === '}') level = Math.max(0, level - 1);
   }

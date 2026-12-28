@@ -28,8 +28,9 @@ spec:
 The shape is that of Kubernetes. The photo is the cluster: apply as many files to
 it as you like, and a later one replaces the settings it has itself.
 
-Pandorabox reads the files, checks them, and works out the finished settings. It
-does not draw pictures: that is the job of the photo editor that uses it.
+Pandorabox reads the files, checks them, and works out the finished settings.
+There are two engines that give the same result: a JavaScript one for web pages,
+and a Rust one that also draws the photo, without a browser or a graphics card.
 
 A second kind of file, `kind: Mask`, changes a part of the photo, such as the sky.
 
@@ -52,6 +53,24 @@ node bin/pandorabox.js render examples/night-street.yaml --photo iso=6400 --set 
 # several files on one photo
 node bin/pandorabox.js render examples/base/film.yaml examples/clean-raw.yaml --photo iso=6400 --set film.strength=80
 ```
+
+## Use it on a photo
+
+This needs the Rust engine. With [Rust](https://rustup.rs) installed:
+
+```sh
+npm run rust:build
+
+rust/target/release/pandorabox apply photo.jpg examples/base/film.yaml examples/masks/darken-sky.yaml -o new.jpg
+rust/target/release/pandorabox apply photo.jpg examples/night-street.yaml -o new.png --set mood=80
+```
+
+It opens JPEG and PNG photos, turns them upright, and saves them in sRGB as JPEG
+or PNG. Camera details and location are left out unless you ask for them with
+`--keep`. Formulas can use what the camera wrote in the photo, like its ISO. It
+never writes over a file you started with. `check`, `values` and `render` work as above.
+
+RAW photos, WebP and HEIC cannot be opened yet.
 
 ## Use it in a program
 
@@ -92,10 +111,21 @@ have limits, and YAML tags, anchors and aliases are refused.
 npm test               # unit tests, the command, the examples in these documents
 npm run test:package   # packs it, installs it in an empty project, uses it from there
 npm run fuzz           # 30 seconds of damaged and random files (SEED=n repeats a run)
+npm run same           # 30 seconds of the same files in both engines: any difference is a mistake
 npm run golden         # writes the expected result of every example again: look at the diff
 ```
 
-CI runs them on Linux and Windows with every supported Node.js, and weekly on
+The Rust engine has to pass the same tests, and to draw the same as the photo
+editor does on a graphics card (`rust/crates/cli/tests/app`):
+
+```sh
+npm run rust:build && npm run rust:wasm
+ENGINE=rust npm test
+npm run same
+cd rust && cargo test --release
+```
+
+CI runs all of this on Linux and Windows with every supported Node.js, and weekly on
 macOS, with a minimum for coverage, a check for known holes in dependencies, and
 CodeQL.
 

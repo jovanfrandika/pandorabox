@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITS, SETTINGS, apply, compile } from '../src/index.js';
+import { LIMITS, SETTINGS, apply, compile } from './engine.js';
 import { file } from './kit.js';
 
 const one = (name, spec, values) => ({ file: `${name}.yaml`, text: file(spec, name), values });

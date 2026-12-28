@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SETTINGS, compile, rename, update } from '../src/index.js';
+import { SETTINGS, compile, rename, update } from './engine.js';
 import { file as whole } from './kit.js';
 
 

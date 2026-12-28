@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITS, MASK_SETTINGS, apply, compile, update, writeMask } from '../src/index.js';
+import { LIMITS, MASK_SETTINGS, apply, compile, update, writeMask } from './engine.js';
 import { file } from './kit.js';
 
 const mask = (spec, name = 'm') => file(spec, name, 'Mask');
