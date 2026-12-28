@@ -8,7 +8,7 @@ const load = (p) => { try { return read(`examples/${p}`); } catch { return null;
 
 test('the YAML in the documents is valid', () => {
   let n = 0;
-  for (const file of ['README.md', 'docs/language.md']) {
+  for (const file of ['README.md', 'docs/reference.md']) {
     for (const [, yaml] of read(file).matchAll(/```yaml\n([\s\S]*?)```/g)) {
       const text = /^(pandora|look|values|extends):/m.test(yaml) ? yaml : `values:\n  mood: 1\nlook:\n  ${yaml}`;
       const { preset, errors } = compile(text.startsWith('pandora') ? text : `pandora: 1\n${text}`, { load });

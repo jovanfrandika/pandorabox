@@ -1,4 +1,4 @@
-// Formulas: "= values.mood * 0.5". A small language of its own, never run as
+// Formulas: "= values.mood * 0.5". They have their own small parser and are never run as
 // JavaScript. Types are checked before anything is calculated, so a formula
 // that compiles can only fail by giving a number that is not finite.
 //

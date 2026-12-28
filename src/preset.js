@@ -219,7 +219,7 @@ export function compile(source, { file = 'preset.yaml', load = () => null } = {}
     if (errors.length) return;
     const top = new Map(entries(src.root, src, TOP, 'A Pandora file').map(([k, v]) => [k, v]));
     const version = top.get('pandora');
-    if (!isScalar(version) || version.value !== 1) { src.report('Start the file with "pandora: 1", the version of the language.', version?.range?.[0]); return; }
+    if (!isScalar(version) || version.value !== 1) { src.report('Start the file with "pandora: 1", the version of the format.', version?.range?.[0]); return; }
 
     if (!isEmpty(top.get('extends') ?? null)) {
       const node = top.get('extends'), to = isScalar(node) ? resolvePath(path, node.value) : null;

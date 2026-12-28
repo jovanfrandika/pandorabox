@@ -1,6 +1,6 @@
 # Pandorabox
 
-The engine for **Pandora**, a YAML language for photo looks.
+The engine for **Pandora files**: photo presets in YAML, with values and formulas.
 
 A normal preset is a list of fixed numbers. A Pandora preset can have values you
 change, formulas, and rules that depend on the photo:
@@ -25,7 +25,7 @@ look:
 Pandorabox reads the file, checks it, and works out the finished settings. It
 does not draw pictures: that is the job of the photo editor that uses it.
 
-- [The language](docs/language.md)
+- [Pandora file reference](docs/reference.md)
 - [Examples](examples)
 
 ## Try it
@@ -66,7 +66,7 @@ It has one dependency, [yaml](https://github.com/eemeli/yaml).
 ## Safety
 
 A preset from a stranger is only data. Formulas are read by a small parser made
-for this language and never run as JavaScript. They have no loops, cannot define
+just for them and never run as JavaScript. They have no loops, cannot define
 functions, and can only see the preset's values and a fixed list of facts about
 the photo. The engine opens no files or connections itself: `extends` goes
 through the `load` function you pass in. File size, nesting and formula length
