@@ -7,7 +7,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jovanfrandika/pandorabox.git"
+    "url": "git+https://github.com/spelvia/pandorabox.git"
   },
   "exports": {
     ".": "./src/index.js",

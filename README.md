@@ -42,7 +42,7 @@ A second kind of file, `kind: Mask`, changes a part of the photo, such as the sk
 You need Node.js 22 or newer.
 
 ```sh
-git clone https://github.com/jovanfrandika/pandorabox.git
+git clone https://github.com/spelvia/pandorabox.git
 cd pandorabox
 npm ci --ignore-scripts
 
