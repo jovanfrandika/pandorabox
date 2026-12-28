@@ -1,0 +1,16 @@
+[package]
+name = "pandora-core"
+description = "Reads and changes Pandora files: photo presets in YAML, with values and formulas."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+saphyr-parser = "=0.4.1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+unicode-normalization = "0.1"
+
+[lints]
+workspace = true

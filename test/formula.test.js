@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_LENGTH, compileFormula } from '../src/formula.js';
-import { PHOTO } from '../src/index.js';
+import { MAX_LENGTH, compileFormula } from './engine.js';
+import { PHOTO } from './engine.js';
 
 const scope = { values: new Map([['mood', 'number'], ['on', 'yes/no'], ['film', 'text']]), photo: new Map(Object.entries(PHOTO)) };
 const run = (src, photo = {}, values = { mood: 40, on: true, film: 'Portra' }) => compileFormula(src, scope).run({ values: new Map(Object.entries(values)), photo: new Map(Object.entries(photo)) });

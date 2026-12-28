@@ -1,0 +1,18 @@
+[package]
+name = "pandora-ffi"
+description = "The engine for other languages: JSON in, JSON out. WebAssembly for JavaScript, a C library for Swift."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+pandora-core = { path = "../core" }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[lints]
+workspace = true

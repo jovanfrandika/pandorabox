@@ -1,7 +1,7 @@
 // What every example gives for a few photos. A change in the engine that moves
 // a result shows up as a difference in golden.json.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { compile } from '../src/index.js';
+import { compile } from './engine.js';
 
 const at = (p) => new URL(p, import.meta.url);
 const PHOTOS = {

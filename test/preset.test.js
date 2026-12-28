@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITS, SETTINGS, compile, resolvePath, toName, write } from '../src/index.js';
+import { LIMITS, SETTINGS, compile, resolvePath, toName, write } from './engine.js';
 import { file } from './kit.js';
 
 const HEAD = file();
