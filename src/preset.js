@@ -4,11 +4,11 @@
 import { LineCounter, isAlias, isMap, isScalar, isSeq, parseDocument, visit } from 'yaml';
 import { FormulaError, compileFormula, suggest } from './formula.js';
 import { NAME, toName } from './names.js';
-import { CURVES, PHOTO, SETTINGS } from './settings.js';
+import { CURVES, MASK_SETTINGS, PHOTO, SETTINGS, SHAPES } from './settings.js';
 
-export const API_VERSION = 'pandora/v1';
+export const API_VERSION = 'pandora/v1', KINDS = Object.freeze(['Preset', 'Mask']);
 
-export const LIMITS = Object.freeze({ fileSize: 64 * 1024, nesting: 40, files: 20, extends: 8, values: 50, options: 50, text: 200, points: 16, gap: 0.01 });
+export const LIMITS = Object.freeze({ fileSize: 64 * 1024, nesting: 40, files: 20, masks: 8, extends: 8, values: 50, options: 50, text: 200, points: 16, gap: 0.01 });
 
 const BY_PATH = new Map(SETTINGS.map((s) => [s.path.join('.'), s]));
 const GROUPS = new Map(); // '' | 'mixer' | 'mixer.red' ... -> names allowed inside
@@ -56,7 +56,7 @@ function open(text, file, errors) {
 
   const doc = parseDocument(text, { lineCounter: lines, prettyErrors: false, version: '1.2', schema: 'core' });
   for (const e of [...doc.errors, ...doc.warnings]) {
-    if (e.code === 'MULTIPLE_DOCS') { report('One preset per file. Put the part after "---" in a file of its own.', e.pos[0]); continue; }
+    if (e.code === 'MULTIPLE_DOCS') { report('One preset or mask per file. Put the part after "---" in a file of its own.', e.pos[0]); continue; }
     const formula = /^[^\n#]*:\s*=/.test(text.slice(text.lastIndexOf('\n', e.pos[0] - 1) + 1).split('\n')[0]);
     report(e.message.replace(/\.?$/, '.') + (formula ? ' If the formula contains ": " or " #", put quotes around all of it.' : ''), e.pos[0]);
   }
@@ -116,6 +116,31 @@ function amount(node, src, scope, min, max, what) {
     const plain = src.text.startsWith(v, at);
     src.report(e.message, plain ? at + 1 + e.at : at);
     return null;
+  }
+}
+
+/** A number with a %, or a formula. */
+function percent(node, src, scope, { min, max }, what) {
+  const v = isScalar(node) ? node.value : undefined, at = node?.range?.[0] ?? 0;
+  if (typeof v === 'number') { src.report(`${what} is in %, like ${v}%.`, at); return null; }
+  const n = /^-?\d+(\.\d+)?%$/.test(v) ? parseFloat(v) : null;
+  if (n === null) return amount(node, src, scope, min, max, what);
+  if (n < min || n > max) { src.report(`${what} goes from ${min}% to ${max}%.`, at); return null; }
+  return { run: () => n, src, at };
+}
+
+function readShape(type, node, src, scope, out) {
+  const known = SHAPES[type];
+  if (out.type !== type) { out.type = type; out.parts = new Map(); }
+  for (const [name, v, at] of entries(node, src, new Set(Object.keys(known)), `"${type}"`)) {
+    const p = known[name], what = `"${name}"`, read = p.unit ? percent : (n, s, c, { min, max }, w) => amount(n, s, c, min, max, w);
+    let nodes = [v];
+    if (p.pair && !(p.one && isScalar(v) && v.value !== null)) {
+      nodes = isSeq(v) ? v.items : [];
+      if (nodes.length !== 2) { src.report(p.one ? `${what} is one size, like 30%, or a width and a height, like [30%, 40%].` : `${what} is a place: across and down, like [50%, 0%].`, v?.range?.[0] ?? at); continue; }
+    }
+    const all = nodes.map((n) => (n?.range ? read(n, src, scope, p, what) : (src.report(`${what} needs a number.`, at), null)));
+    if (all.every(Boolean)) out.parts.set(name, { nodes: all, src, at: v.range[0] });
   }
 }
 
@@ -205,29 +230,36 @@ function readCurves(node, src, scope, out) {
   }
 }
 
-const TOP = new Set(['apiVersion', 'kind', 'metadata', 'spec']), METADATA = new Set(['name', 'description']), SPEC = new Set(['extends', 'values', 'look']);
+const TOP = new Set(['apiVersion', 'kind', 'metadata', 'spec']), METADATA = new Set(['name', 'description']), SPEC = {
+  Preset: new Set(['extends', 'values', 'look']), Mask: new Set(['extends', 'values', ...Object.keys(SHAPES), 'invert', 'look']),
+};
+const IN_MASK = new Set(MASK_SETTINGS.map((s) => s.key));
 
 /**
  * compile(text, { file, load }) -> { preset, errors }.
  * load(path) gives the text of a file named in `extends`, or null.
  * preset is null when there are errors, else:
- *   { name, description, values: [{ key, type, default, label, min, max, options }],
+ *   { kind, name, description, values: [{ key, type, default, label, min, max, options }],
  *     sets: the settings it has, like ['contrast', 'curves.rgb'], at: the place of its name,
  *     render({ values, photo }) -> { look, errors } }
+ * A mask also gives { shape }: { type: 'linear', from, to, invert } or
+ * { type: 'radial', at, size, turn, feather, invert }, see SHAPES.
  */
 export function compile(source, { file = 'preset.yaml', load = () => null } = {}) {
-  const errors = [], values = new Map(), look = { settings: new Map(), curves: new Map() };
-  let name = '', description = '', place = null;
+  const errors = [], values = new Map(), look = { settings: new Map(), curves: new Map() }, shape = { type: null, parts: new Map(), invert: false };
+  let kind = null, name = '', description = '', place = null;
 
-  function read(content, path, chain) {
+  function read(content, path, chain, misfit) {
     const src = open(content, path, errors);
     if (errors.length) return;
     const version = src.root?.get('apiVersion', true);
     if (!isScalar(version) || version.value !== API_VERSION) { src.report(`Start the file with "apiVersion: ${API_VERSION}".`, version?.range?.[0]); return; }
     const map = (node, known, what) => new Map(entries(node ?? null, src, known, what).map(([k, v]) => [k, v]));
-    const top = map(src.root, TOP, 'A Pandora file'), kind = top.get('kind');
-    if (!isScalar(kind) || kind.value !== 'Preset') { src.report('The second line is "kind: Preset".', kind?.range?.[0]); return; }
-    const meta = map(top.get('metadata'), METADATA, '"metadata"'), spec = map(top.get('spec'), SPEC, '"spec"');
+    const top = map(src.root, TOP, 'A Pandora file'), said = top.get('kind');
+    if (!isScalar(said) || !KINDS.includes(said.value)) { src.report('The second line is "kind: Preset" or "kind: Mask".', said?.range?.[0]); return; }
+    kind ??= said.value;
+    if (kind !== said.value) { misfit(); return; }
+    const meta = map(top.get('metadata'), METADATA, '"metadata"'), spec = map(top.get('spec'), SPEC[kind], `The spec of a ${kind.toLowerCase()}`);
 
     if (!isEmpty(spec.get('extends') ?? null)) {
       const node = spec.get('extends'), to = isScalar(node) ? resolvePath(path, node.value) : null;
@@ -236,7 +268,7 @@ export function compile(source, { file = 'preset.yaml', load = () => null } = {}
       if (chain.length > LIMITS.extends) { src.report(`Presets can extend each other at most ${LIMITS.extends} times.`, node.range[0]); return; }
       const parent = load(to);
       if (typeof parent !== 'string') { src.report(`Cannot find "${to.slice(0, 100)}".`, node.range[0]); return; }
-      read(parent, to, [...chain, to]);
+      read(parent, to, [...chain, to], () => src.report(`A ${kind.toLowerCase()} can only extend another ${kind.toLowerCase()}.`, node.range[0]));
       if (errors.length) return;
     }
     name = text(meta.get('name') ?? null, src, 'The name');
@@ -250,15 +282,29 @@ export function compile(source, { file = 'preset.yaml', load = () => null } = {}
     readValues(spec.get('values') ?? null, src, values);
     if (errors.length) return; // or every formula that uses a broken value complains too
     const scope = { values: new Map([...values].map(([k, d]) => [k, formulaType(d.type)])), photo: PHOTO_TYPES };
-    readLook(spec.get('look') ?? null, src, scope, look);
+    if (kind === 'Preset') { readLook(spec.get('look') ?? null, src, scope, look); return; }
+    for (const [key, v, at] of entries(spec.get('look') ?? null, src, IN_MASK, 'The look of a mask')) {
+      const n = v?.range ? amount(v, src, scope, -100, 100, `"${key}"`) : (src.report(`"${key}" needs a number.`, at), null);
+      if (n) look.settings.set(key, n);
+    }
+    const types = Object.keys(SHAPES).filter((t) => spec.has(t));
+    if (types.length > 1) src.report('A mask has one shape: "linear" or "radial".', spec.get(types[1])?.range?.[0]);
+    else if (types.length) readShape(types[0], spec.get(types[0]), src, scope, shape);
+    const invert = spec.get('invert') ?? null;
+    if (!isEmpty(invert)) { if (typeof invert.value === 'boolean') shape.invert = invert.value; else src.report('"invert" is true or false.', invert.range?.[0]); }
+    // Only the file itself has to be complete, not the ones it extends.
+    if (chain.length > 1 || errors.length) return;
+    if (!shape.type) { src.report('A mask needs a shape: "linear" or "radial".', top.get('spec')?.range?.[0]); return; }
+    const missing = Object.entries(SHAPES[shape.type]).find(([k, p]) => !p.default && p.default !== 0 && !shape.parts.has(k));
+    if (missing) src.report(`"${shape.type}" needs "${missing[0]}", like ${missing[1].one ? '30%' : missing[0] === 'to' ? '[50%, 40%]' : '[50%, 0%]'}.`, spec.get(shape.type)?.range?.[0]);
   }
 
   read(String(source).replace(/^\uFEFF/, ''), file, [file]);
   if (errors.length) return { preset: null, errors };
-  return { preset: { name, description, values: [...values.values()].map((d) => ({ ...d })), sets: [...look.settings.keys(), ...[...look.curves.keys()].map((c) => `curves.${c}`)], at: place, render: (input) => render(values, look, input) }, errors };
+  return { preset: { kind, name, description, values: [...values.values()].map((d) => ({ ...d })), sets: [...look.settings.keys(), ...[...look.curves.keys()].map((c) => `curves.${c}`)], at: place, render: (input) => render(values, look, kind === 'Mask' ? shape : null, input) }, errors };
 }
 
-function render(defs, look, { values: given = {}, photo: facts = {} } = {}) {
+function render(defs, look, shape, { values: given = {}, photo: facts = {} } = {}) {
   const errors = [];
   const plain = (message) => errors.push({ message, file: null, line: null, column: null });
   const values = new Map([...defs].map(([k, d]) => [k, d.default]));
@@ -281,9 +327,20 @@ function render(defs, look, { values: given = {}, photo: facts = {} } = {}) {
   };
 
   const out = {};
-  for (const s of SETTINGS) {
+  for (const s of shape ? MASK_SETTINGS : SETTINGS) {
     const a = look.settings.get(s.key);
     out[s.key] = a ? Math.round(number(a, s.min, s.max)) + 0 : 0;
+  }
+  if (shape) {
+    const made = { type: shape.type };
+    for (const [name, p] of Object.entries(SHAPES[shape.type])) {
+      const part = shape.parts.get(name);
+      if (!part) { made[name] = p.default; continue; }
+      const got = part.nodes.map((n) => Number(number(n, p.min, p.max).toFixed(4)) + 0);
+      made[name] = p.pair ? got.length === 2 ? got : [got[0], got[0]] : got[0];
+    }
+    if (made.from && made.from.join() === made.to.join()) { const { src, at } = shape.parts.get('to'); src.reportTo(errors, '"from" and "to" are the same place.', at); }
+    return errors.length ? { look: null, shape: null, errors } : { look: out, shape: { ...made, invert: shape.invert }, errors };
   }
   out.curves = null;
   for (const [channel, c] of look.curves) {

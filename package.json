@@ -1,6 +1,6 @@
 {
   "name": "pandorabox",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "The engine for Pandora files: photo presets in YAML, with values and formulas.",
@@ -16,7 +16,7 @@
     "coverage": "node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=99 --test-coverage-branches=93 --test-coverage-functions=95 test/*.test.js",
     "fuzz": "node test/fuzz.mjs",
     "golden": "node test/golden.mjs --write",
-    "check": "node bin/pandorabox.js check examples/*.yaml examples/base/*.yaml"
+    "check": "node bin/pandorabox.js check examples/*.yaml examples/base/*.yaml examples/masks/*.yaml"
   },
   "dependencies": { "yaml": "2.9.1" }
 }

@@ -18,5 +18,5 @@ test('the YAML in the documents is valid', () => {
       n++;
     }
   }
-  assert.equal(n, 6);
+  assert.equal(n, 8);
 });

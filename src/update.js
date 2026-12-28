@@ -3,7 +3,8 @@
 import { isMap, isScalar, parseDocument } from 'yaml';
 import { toName } from './names.js';
 import { compile } from './preset.js';
-import { CURVES, SETTINGS } from './settings.js';
+import { CURVES, MASK_SETTINGS, SETTINGS, SHAPES } from './settings.js';
+import { shapeValue } from './write.js';
 
 const LINE = [[0, 0], [1, 1]];
 const points = (p) => `[${p.map((q) => `[${q.map((v) => Number(v.toFixed(4))).join(', ')}]`).join(', ')}]`;
@@ -51,16 +52,27 @@ function put(text, path, value) {
  * update(text, changes, { file, load, values, photo }) -> the new text, or null
  * when the text has mistakes. changes: part of a finished look, for example
  * { contrast: 10, curves: null }. A formula of a changed setting becomes a number.
+ * For a mask also { shape }: part of its shape, for example { shape: { to: [50, 30] } }.
  */
 export function update(text, changes, { values, photo, ...where } = {}) {
-  const start = compile(text, where).preset?.render({ values, photo }).look;
+  const run = (t) => { const { preset } = compile(t, where), r = preset?.render({ values, photo }); return r?.look ? { mask: preset.kind === 'Mask', ...r } : null; };
+  const start = run(text);
   if (!start) return null;
-  const list = SETTINGS.filter((s) => Number.isFinite(changes[s.key]) && changes[s.key] !== start[s.key]).map((s) => [['spec', 'look', ...s.path], String(changes[s.key])]);
-  if (changes.curves !== undefined) {
+  const known = start.mask ? MASK_SETTINGS : SETTINGS;
+  const list = known.filter((s) => Number.isFinite(changes[s.key]) && changes[s.key] !== start.look[s.key]).map((s) => [['spec', 'look', ...s.path], String(changes[s.key])]);
+  if (!start.mask && changes.curves !== undefined) {
     for (const [name, c] of Object.entries(CURVES)) {
       const want = points(changes.curves?.[c] ?? LINE);
-      if (want !== points(start.curves?.[c] ?? LINE)) list.push([['spec', 'look', 'curves', name], want]);
+      if (want !== points(start.look.curves?.[c] ?? LINE)) list.push([['spec', 'look', 'curves', name], want]);
     }
+  }
+  const { type } = start.shape ?? {}, wanted = [];
+  for (const [name, v] of Object.entries(start.mask ? changes.shape ?? {} : {})) {
+    if (name === 'invert') { if (v !== start.shape.invert) list.push([['spec', 'invert'], String(v)]); wanted.push([name, String(v)]); continue; }
+    if (!Object.hasOwn(SHAPES[type], name)) continue;
+    const want = shapeValue(type, name, v);
+    wanted.push([name, want]);
+    if (want !== shapeValue(type, name, start.shape[name])) list.push([['spec', type, name], want]);
   }
   let out = text;
   for (const [path, value] of list) {
@@ -68,9 +80,10 @@ export function update(text, changes, { values, photo, ...where } = {}) {
     if (next === null) return null;
     out = next;
   }
-  const end = compile(out, where).preset?.render({ values, photo }).look;
-  const right = end && SETTINGS.every(({ key }) => end[key] === (Number.isFinite(changes[key]) ? changes[key] : start[key])) &&
-    Object.values(CURVES).every((c) => points(end.curves?.[c] ?? LINE) === points((changes.curves === undefined ? start : changes).curves?.[c] ?? LINE));
+  const end = run(out);
+  const right = end && known.every(({ key }) => end.look[key] === (Number.isFinite(changes[key]) ? changes[key] : start.look[key])) &&
+    (start.mask ? wanted.every(([k, v]) => (k === 'invert' ? String(end.shape.invert) : shapeValue(type, k, end.shape[k])) === v)
+      : Object.values(CURVES).every((c) => points(end.look.curves?.[c] ?? LINE) === points((changes.curves === undefined ? start.look : changes).curves?.[c] ?? LINE)));
   return right ? out : null;
 }
 

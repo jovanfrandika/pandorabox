@@ -184,6 +184,112 @@
    "noiseColour": 70
   }
  },
+ "masks/darken-sky.yaml": {
+  "unknown": {
+   "exposure": -30,
+   "highlights": -30,
+   "saturation": 10,
+   "shape": {
+    "type": "linear",
+    "from": [
+     50,
+     0
+    ],
+    "to": [
+     50,
+     45
+    ],
+    "invert": false
+   }
+  },
+  "day": {
+   "exposure": -30,
+   "highlights": -30,
+   "saturation": 10,
+   "shape": {
+    "type": "linear",
+    "from": [
+     50,
+     0
+    ],
+    "to": [
+     50,
+     45
+    ],
+    "invert": false
+   }
+  },
+  "night": {
+   "exposure": -30,
+   "highlights": -30,
+   "saturation": 10,
+   "shape": {
+    "type": "linear",
+    "from": [
+     50,
+     0
+    ],
+    "to": [
+     50,
+     45
+    ],
+    "invert": false
+   }
+  }
+ },
+ "masks/spotlight.yaml": {
+  "unknown": {
+   "exposure": -35,
+   "shape": {
+    "type": "radial",
+    "at": [
+     50,
+     45
+    ],
+    "size": [
+     65,
+     65
+    ],
+    "turn": 0,
+    "feather": 80,
+    "invert": true
+   }
+  },
+  "day": {
+   "exposure": -35,
+   "shape": {
+    "type": "radial",
+    "at": [
+     50,
+     45
+    ],
+    "size": [
+     65,
+     65
+    ],
+    "turn": 0,
+    "feather": 80,
+    "invert": true
+   }
+  },
+  "night": {
+   "exposure": -35,
+   "shape": {
+    "type": "radial",
+    "at": [
+     50,
+     45
+    ],
+    "size": [
+     65,
+     65
+    ],
+    "turn": 0,
+    "feather": 80,
+    "invert": true
+   }
+  }
+ },
  "night-street.yaml": {
   "unknown": {
    "contrast": 22,

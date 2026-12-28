@@ -66,7 +66,7 @@ test('problems point at the right place', () => {
   bad(HEAD.replace('test', 'a'.repeat(41)), /at most 40/, [4, 9]);
   bad(HEAD.replace('  name', '  nam'), /"metadata" has no "nam"/, [4, 3]);
   bad(`${HEAD}look:\n  contrast: 1\n`, /has no "look"/, [6, 1]);
-  bad(`${HEAD}---\n${HEAD}`, /One preset per file/, [6, 1]);
+  bad(`${HEAD}---\n${HEAD}`, /One preset or mask per file/, [6, 1]);
   bad(file('look:\n  contrats: 1\n'), /Did you mean "contrast"/, [7, 5]);
   bad(file('look:\n  mixer:\n    rad: { hue: 1 }\n'), /Did you mean "red"/, [8, 7]);
   bad(file('look:\n  contrast: = 1 + foo\n'), /Unknown name "foo"/, [7, 21]);

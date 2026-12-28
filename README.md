@@ -31,6 +31,8 @@ it as you like, and a later one replaces the settings it has itself.
 Pandorabox reads the files, checks them, and works out the finished settings. It
 does not draw pictures: that is the job of the photo editor that uses it.
 
+A second kind of file, `kind: Mask`, changes a part of the photo, such as the sky.
+
 - [Pandora file reference](docs/reference.md)
 - [Examples](examples)
 
@@ -66,7 +68,7 @@ preset.values; // [{ key, type, default, min, max, label, options }] for your sl
 const { look, errors: problems } = preset.render({ values: { mood: 80 }, photo: { iso: 6400 } });
 
 apply([{ file: 'film.yaml', text: film }, { file: 'night-street.yaml', text, values: { mood: 80 } }], { photo, load });
-// { look, errors, files, from }. from: which file each setting comes from
+// { look, masks, errors, files, from }. from: which file each setting comes from
 
 write({ name: 'my-look', look }); // back to YAML
 update(text, { contrast: 20 });   // change one setting, keep comments and formulas

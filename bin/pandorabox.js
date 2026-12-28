@@ -10,7 +10,7 @@ const USAGE = `Usage:
                                    Print the finished settings as JSON
 
 With several files, a later one replaces the settings of the ones before it, and
---set needs the name of the preset: --set film.strength=30
+--set needs the name of the preset or mask: --set film.strength=30
 
 Facts about the photo: ${Object.keys(PHOTO).join(', ')}`;
 
@@ -71,12 +71,12 @@ if (command === 'render') {
   const types = new Map(presets.flatMap((p) => (p?.values ?? []).map((d) => [one ? d.key : `${p.name}.${d.key}`, d.type])));
   // With a mistake in a file its values are not known: show the mistake instead.
   const set = Object.entries(presets.every(Boolean) ? assign(options['--set'], types) : {});
-  const { look, errors } = apply(list.map((f, i) => {
+  const { look, masks, errors } = apply(list.map((f, i) => {
     const before = one ? '' : `${presets[i]?.name}.`;
     return { ...f, values: Object.fromEntries(set.filter(([k]) => k.startsWith(before)).map(([k, v]) => [k.slice(before.length), v])) };
   }), { photo: assign(options['--photo'], new Map(Object.entries(PHOTO))) });
   errors.forEach(show);
-  if (look) console.log(JSON.stringify(look, null, 2));
+  if (look) console.log(JSON.stringify(masks.length ? { ...look, masks: masks.map((m) => ({ name: m.name, shape: m.shape, look: m.look })) } : look, null, 2));
   process.exit(look ? 0 : 1);
 }
 
