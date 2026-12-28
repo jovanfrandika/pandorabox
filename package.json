@@ -15,6 +15,9 @@
     "test:package": "node test/package.mjs",
     "coverage": "node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=99 --test-coverage-branches=93 --test-coverage-functions=95 test/*.test.js",
     "fuzz": "node test/fuzz.mjs",
+    "same": "node test/same.mjs",
+    "rust:build": "cd rust && cargo build --release -p pandorabox",
+    "rust:wasm": "cd rust && cargo build --release -p pandora-ffi --target wasm32-unknown-unknown && node -e \"fs.copyFileSync('target/wasm32-unknown-unknown/release/pandora_ffi.wasm', 'pandora.wasm')\"",
     "golden": "node test/golden.mjs --write",
     "check": "node bin/pandorabox.js check examples/*.yaml examples/base/*.yaml examples/masks/*.yaml"
   },

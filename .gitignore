@@ -1,5 +1,4 @@
 node_modules/
 *.tgz
 .DS_Store
-rust/target/
 rust/pandora.wasm

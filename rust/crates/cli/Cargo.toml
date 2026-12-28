@@ -1,0 +1,17 @@
+[package]
+name = "pandorabox"
+description = "Pandora files in the terminal: check them, and use them on photos."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+pandora-core = { path = "../core" }
+pandora-draw = { path = "../draw" }
+pandora-photo = { path = "../photo" }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[lints]
+workspace = true
