@@ -87,6 +87,9 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
   const writeManifest = (edit) => safely(() => ask({ ask: 'writeManifest', edit }), (e) => ({ text: null, errors: [e] }));
   const readManifest = (text, { file = 'edit.yaml' } = {}) => safely(() => ask({ ask: 'readManifest', text: String(text), file }), (e) => ({ manifest: null, errors: [{ ...e, file }] }));
 
+  /** The jobs and outputs of a pipeline as plain data. load: as for `compile`. */
+  const readPipeline = (text, { file = 'pipeline.yaml', load } = {}) => safely(() => withFiles({ ask: 'readPipeline', text: String(text), file }, load)[0], (e) => ({ pipeline: null, errors: [{ ...e, file }], skipped: [] }));
+
   function compileFormula(text, scope) {
     const question = { ask: 'formula', text, values: Object.fromEntries(scope.values), photo: Object.fromEntries(scope.photo) };
     const { message, at, type, maybe } = ask(question);
@@ -94,5 +97,5 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
     return { type, maybe, run: ({ values, photo }) => ask({ ...question, facts: { values: Object.fromEntries(values), photo: Object.fromEntries(photo) } }).value };
   }
 
-  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, writeManifest, readManifest, shapeValue, compileFormula };
+  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, writeManifest, readManifest, readPipeline, shapeValue, compileFormula };
 }

@@ -11,7 +11,7 @@ mod process2;
 
 pub use brush::Painted;
 pub use draw::draw;
-pub use frame::Frame;
+pub use frame::{smaller, Frame};
 pub use heal::heal;
 pub use look::{Look, NUMBERS};
 pub use look2::Look2;

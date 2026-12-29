@@ -1,8 +1,8 @@
 // Damaged and random files for a while. Nothing may throw, hang, reach outside
 // the ranges, or disagree with itself. SEED=n repeats a run, TIME=seconds.
 import assert from 'node:assert/strict';
-import { CURVES, FUNCTIONS, SETTINGS, SHAPES, apply, compile, update, write, writeMask } from './engine.js';
-import { built, damaged, files, load, photo, random, texts } from './random.mjs';
+import { CURVES, FUNCTIONS, LIMITS, SETTINGS, SHAPES, apply, compile, readPipeline, update, write, writeMask } from './engine.js';
+import { built, damaged, files, load, photo, pipelines, random, texts } from './random.mjs';
 
 const { r, int, pick, SEED } = random(), END = Date.now() + (Number(process.env.TIME) || 30) * 1000, tools = { r, int, pick };
 
@@ -18,10 +18,26 @@ function lies({ crop = [0, 0, 100, 100], turn = 0, straighten = 0, perspectiveVe
   assert.ok(Number.isInteger(longSide) && longSide >= 0 && longSide <= 65535, 'long side');
 }
 
-let runs = 0, fine = 0, text = '', slowest = 0;
+let runs = 0, fine = 0, piped = 0, text = '', slowest = 0;
 try {
   assert.ok(FUNCTIONS.length);
   while (Date.now() < END) {
+    if (r() < 0.1) {
+      const file = 'pipeline.yaml', start = performance.now();
+      text = damaged(pick(pipelines), tools);
+      const { pipeline, errors } = readPipeline(text, { file, load });
+      assert.equal(!pipeline, errors.length > 0);
+      for (const e of errors) assert.ok(e.message && e.line >= 1 && e.column >= 1);
+      if (pipeline) {
+        const { jobs, outputs } = pipeline, before = (n) => jobs.find((j) => j.name === n);
+        assert.ok(jobs.length && jobs.length <= LIMITS.jobs && outputs.every((o) => before(o.from)));
+        for (let j of jobs) for (let n = 0; j; j = before(j.from)) assert.ok(n++ <= jobs.length, 'a circle');
+        piped++;
+      }
+      slowest = Math.max(slowest, performance.now() - start);
+      runs++;
+      continue;
+    }
     const file = pick(files);
     const masked = texts[file].includes('kind: Mask'), lying = texts[file].includes('kind: Geometry');
     if (masked || lying || r() < 0.6) text = damaged(texts[file], tools);
@@ -70,6 +86,7 @@ try {
     runs++;
   }
   assert.ok(fine > runs / 10, 'too few valid files to mean anything');
+  assert.ok(piped, 'no valid pipeline');
   assert.ok(slowest < 3000, `one file took ${slowest} ms`);
   console.log(`${runs} files, ${fine} of them valid, slowest ${slowest.toFixed(0)} ms. SEED=${SEED}`);
 } catch (e) {

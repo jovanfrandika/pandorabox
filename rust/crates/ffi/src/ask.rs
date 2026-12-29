@@ -83,6 +83,10 @@ fn answer(q: &Json) -> Json {
             Ok(m) => json!({ "manifest": m.json(), "errors": [] }),
             Err(e) => json!({ "manifest": null, "errors": problems(&e) }),
         },
+        "readPipeline" => match engine::Pipeline::read(text(q, "text"), file(q), &own) {
+            Ok(p) => json!({ "pipeline": p.json(), "errors": [], "skipped": problems(&p.idle()) }),
+            Err(e) => json!({ "pipeline": null, "errors": problems(&e), "skipped": [] }),
+        },
         "shapeValue" => {
             let v = &q["value"];
             let part = match (v.as_f64(), v[0].as_f64(), v[1].as_f64()) {
@@ -159,7 +163,7 @@ fn about() -> Json {
     let l = &engine::LIMITS;
     json!({
         "apiVersion": engine::API_VERSION, "kinds": engine::Kind::ALL.map(engine::Kind::name),
-        "limits": { "fileSize": l.file_size, "nesting": l.nesting, "files": l.files, "masks": l.masks, "moreFiles": l.more_files, "moreMasks": l.more_masks, "extends": l.extends, "values": l.values, "options": l.options, "text": l.text, "points": l.points, "spots": l.spots, "strokes": l.strokes, "strokePoints": l.stroke_points, "manifestSize": l.manifest_size, "gap": l.gap, "errors": l.errors },
+        "limits": { "fileSize": l.file_size, "nesting": l.nesting, "files": l.files, "masks": l.masks, "moreFiles": l.more_files, "moreMasks": l.more_masks, "extends": l.extends, "values": l.values, "options": l.options, "text": l.text, "points": l.points, "spots": l.spots, "strokes": l.strokes, "strokePoints": l.stroke_points, "manifestSize": l.manifest_size, "jobs": l.jobs, "gap": l.gap, "errors": l.errors },
         "settings": list(engine::settings()), "maskSettings": list(engine::mask_settings(1)), "moreMaskSettings": list(engine::mask_settings(2)),
         "curves": engine::CURVES.iter().map(|(k, v)| ((*k).to_string(), json!(v))).collect::<Map<_, _>>(),
         "photo": engine::PHOTO.iter().map(|(k, t)| ((*k).to_string(), json!(t.name()))).collect::<Map<_, _>>(),

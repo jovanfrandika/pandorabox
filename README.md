@@ -34,7 +34,8 @@ a graphics card. Web pages and Node.js use it as WebAssembly.
 
 There are two more kinds of file: `kind: Mask` changes a part of the photo, such as
 the sky, and `kind: Geometry` takes out the faults of the lens, turns it, crops it and
-makes it smaller.
+makes it smaller. `kind: Pipeline` puts files in jobs, one on top of another, and makes
+several pictures of one photo.
 
 - [Pandora file reference](docs/reference.md)
 - [Examples](examples)
@@ -72,6 +73,17 @@ never writes over a file you started with. `check`, `values` and `render` work a
 
 RAW photos, WebP and HEIC cannot be opened yet.
 
+### Several pictures in one go
+
+```sh
+mkdir finished
+rust/target/release/pandorabox run examples/two-versions.yaml photo.jpg -o finished
+rust/target/release/pandorabox run examples/two-versions.yaml photo.jpg -o finished --only base
+```
+
+A [pipeline](docs/reference.md#pipelines) says which files make which picture. `--only` shows
+the picture after one job, to see what it does.
+
 ### Make the same picture again
 
 ```sh
@@ -86,7 +98,7 @@ that on Linux, Windows and macOS.
 ## Use it in a program
 
 ```js
-import { apply, compile, readManifest, update, write, writeManifest } from 'pandorabox';
+import { apply, compile, readManifest, readPipeline, update, write, writeManifest } from 'pandorabox';
 
 const { preset, errors } = compile(text, {
   file: 'night-street.yaml',
@@ -105,6 +117,8 @@ update(text, { contrast: 20 });   // change one setting, keep comments and formu
 
 const { manifest } = readManifest(edit); // a manifest as plain data
 writeManifest(manifest);                 // { text, errors }: and back, for edits made in your program
+
+readPipeline(text, { file: 'two-versions.yaml', load }); // { pipeline: { jobs, outputs }, errors, skipped }
 ```
 
 Install it from the package of a [release](https://github.com/spelvia/pandorabox/releases): it has the

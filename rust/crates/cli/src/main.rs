@@ -1,6 +1,7 @@
 mod compare;
 mod files;
 mod manifest;
+mod run;
 
 use files::{open, safe, File};
 use manifest::{find, make, read_photo, sha256, Settings, COLOURS, KEEP};
@@ -25,6 +26,8 @@ fn usage() -> String {
                                    Use Pandora files on a photo
   pandorabox reproduce <manifest> <photo> [-o <new photo>] [--manifest <new file>]
                                    Make a photo again, and see if it is the same
+  pandorabox run <pipeline> <photo> -o <folder>
+                                   Make every picture of a pipeline
   pandorabox check <file>...       Look for mistakes
   pandorabox values <file>         List the values you can change
   pandorabox render <file>...      Print the finished settings as JSON
@@ -34,6 +37,11 @@ For apply and render:
   --photo name=value               Say something about the photo
   --long-side <pixels>             Make it smaller: its longer side. Needs process 2
   --process <1|2>                  How the photo is drawn. A file can say it too
+
+For run:
+  --only <job>                     Show the picture after this job, not the outputs
+  --photo name=value               Say something about the photo
+  --manifests                      Write down how each picture was made
 
 For apply:
   -o, --output <new photo>         Ends in .jpg or .png
@@ -104,18 +112,21 @@ struct Args {
     bits: Option<String>,
     long_side: Option<String>,
     manifest: Option<String>,
+    only: Vec<String>,
+    manifests: bool,
 }
 
 fn read_args(command: &str, list: &[String]) -> Res<Args> {
     let mut a = Args::default();
     let mut i = list.iter();
     let (render, apply) = (command == "render" || command == "apply", command == "apply");
-    let output = apply || command == "reproduce";
+    let run = command == "run";
+    let (output, manifest) = (apply || run || command == "reproduce", apply || command == "reproduce");
     while let Some(arg) = i.next() {
         let mut next = || i.next().cloned().ok_or(Usage(format!("{arg} needs something after it")));
         match arg.as_str() {
             "--set" if render => a.set.push(next()?),
-            "--photo" if render => a.photo.push(next()?),
+            "--photo" if render || run => a.photo.push(next()?),
             "-o" | "--output" if output => a.output = Some(next()?),
             "--quality" if apply => a.quality = Some(next()?),
             "--keep" if apply => a.keep = Some(next()?),
@@ -123,7 +134,9 @@ fn read_args(command: &str, list: &[String]) -> Res<Args> {
             "--colours" if apply => a.colours = Some(next()?),
             "--bits" if apply => a.bits = Some(next()?),
             "--long-side" if render => a.long_side = Some(next()?),
-            "--manifest" if output => a.manifest = Some(next()?),
+            "--only" if run => a.only.push(next()?),
+            "--manifests" if run => a.manifests = true,
+            "--manifest" if manifest => a.manifest = Some(next()?),
             "--" => a.names.extend(i.by_ref().cloned()),
             _ if arg.starts_with('-') && arg.len() > 1 => return Err(Usage(format!("Unknown option {arg}"))),
             _ => a.names.push(arg.clone()),
@@ -198,16 +211,19 @@ fn finish(files: &[File], a: &Args, known: &Json) -> Res<Json> {
         geometry.insert("longSide".into(), n.into());
         look.insert("geometry".into(), geometry.into());
     }
-    if !r.masks.is_empty() {
-        look.insert(
-            "masks".into(),
-            r.masks
-                .iter()
-                .map(|m| json!({ "name": m.name, "shape": m.shape.json(), "look": m.look }))
-                .collect(),
-        );
+    Ok(with_masks(look, &r.masks))
+}
+
+fn with_masks(mut look: Map<String, Json>, masks: &[engine::AppliedMask]) -> Json {
+    if !masks.is_empty() {
+        let one = |m: &engine::AppliedMask| json!({ "name": m.name, "shape": m.shape.json(), "look": m.look });
+        look.insert("masks".into(), masks.iter().map(one).collect());
     }
-    Ok(look.into())
+    look.into()
+}
+/// Settings and masks in one object. None when a file has a mistake.
+fn whole_look(r: engine::Applied) -> Option<Json> {
+    Some(with_masks(r.look?, &r.masks))
 }
 
 fn apply(a: &Args) -> Res<()> {
@@ -319,20 +335,30 @@ fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &
         heal: vec![],
         geometry: Manifest::geometry_of(&look),
         look: look.as_object().cloned().unwrap_or_default(),
+        jobs: vec![],
         output,
     };
-    let text = m.write();
-    // What is written down has to be what was drawn.
-    match Manifest::read(&text, "manifest") {
-        Ok(back) if back.same_look(&m) => Ok(text),
-        _ => Err(Mistake("The photo is ready, but its manifest could not be written.".into())),
-    }
+    manifest::summary(&m)
 }
 
 fn describe(a: &Args, values: bool) -> Res<()> {
     let mut failed = false;
     for name in &a.names {
         let f = open(name)?;
+        if engine::is_pipeline(&f.text) {
+            match engine::Pipeline::read(&f.text, &f.name, &|p| f.load(p)) {
+                Ok(_) if values => return Err(Usage("A pipeline sets the values of its files itself.".into())),
+                Ok(p) => {
+                    p.idle().iter().for_each(show);
+                    println!("{}: fine", safe(name));
+                }
+                Err(e) => {
+                    e.iter().for_each(show);
+                    failed = true;
+                }
+            }
+            continue;
+        }
         let errors = match engine::compile(&f.text, &f.name, &|p| f.load(p)) {
             Err(e) => e,
             Ok(p) => {
@@ -390,7 +416,7 @@ fn run(args: &[String]) -> Res<()> {
         // For the tests: how far two pictures differ, and a look from JSON on a photo.
         "test-compare" => return compare::compare(rest).map_err(Mistake),
         "test-draw" => return compare::draw(rest).map_err(Mistake),
-        "check" | "values" | "render" | "apply" | "reproduce" => {}
+        "check" | "values" | "render" | "apply" | "reproduce" | "run" => {}
         _ => return Err(Usage(usage())),
     }
     let a = read_args(command, rest)?;
@@ -408,6 +434,17 @@ fn run(args: &[String]) -> Res<()> {
                     manifest::free(to, a.output.as_deref())?;
                 }
                 manifest::reproduce(m, photo, a.output.as_deref(), a.manifest.as_deref())
+            }
+            _ => Err(Usage(usage())),
+        },
+        "run" => match &a.names[..] {
+            [pipeline, photo] => {
+                let to = a
+                    .output
+                    .as_deref()
+                    .ok_or(Usage("Say which folder the new photos go in, like: -o finished".into()))?;
+                let said = assign(&a.photo, &engine::PHOTO.map(|(k, t)| (k.to_string(), t)))?;
+                run::run(pipeline, photo, to, &said.into(), &a.only, a.manifests)
             }
             _ => Err(Usage(usage())),
         },

@@ -1,0 +1,252 @@
+//! run <pipeline> <photo>: every job once, and a file for every output.
+use crate::files::{open, safe, File};
+use crate::manifest::{find, pack, read_photo, sha256, summary, Made, Settings, COLOURS, FORMATS, KEEP};
+use crate::Stop::{self, Mistake, Usage};
+use crate::{show, whole_look};
+use pandora_colour::Space;
+use pandora_core::manifest::{file_name, LookFile, Manifest, Output, PhotoFile, Step};
+use pandora_core::pipeline::{Out, Pipeline};
+use pandora_draw::{Deep, Frame, Look2};
+use pandora_photo::Exif;
+use serde_json::{json, Value as Json};
+use std::{collections::HashSet, fs, path::Path, rc::Rc, time::Instant};
+
+/// A picture that was not drawn yet: outputs want it in their own colours, and the
+/// jobs on top of it in all there are.
+struct Here {
+    input: Rc<Deep>,
+    /// Of the input.
+    size: (usize, usize),
+    /// None: the input as it is.
+    look: Option<Json>,
+    steps: Vec<Step>,
+}
+impl Here {
+    /// How large it will be.
+    fn size(&self) -> (usize, usize) {
+        let (w, h) = self.size;
+        self.look.as_ref().map_or((w, h), |l| Frame::read(&l["geometry"], w, h).out)
+    }
+    fn picture(self) -> Result<Rc<Deep>, Stop> {
+        let Some(look) = &self.look else { return Ok(self.input) };
+        let (w, h, px) = draw(&self.input, self.size, look, Space::Wide)?;
+        drop(self.input); // before the next one needs room for its small copies
+        Ok(Rc::new(Deep::new(w, h, Space::Wide, px)))
+    }
+}
+
+type Pixels = Vec<[u16; 4]>;
+/// look: with its masks and geometry, for process 2.
+pub fn draw(photo: &Deep, (w, h): (usize, usize), look: &Json, out: Space) -> Result<(usize, usize, Pixels), Stop> {
+    let read = Look2::read(look, w, h).map_err(Mistake)?;
+    let frame = Frame::read(&look["geometry"], w, h);
+    let px = pandora_draw::draw_framed(photo, &read, &frame, out);
+    Ok((frame.out.0, frame.out.1, px))
+}
+pub fn nothing() -> Json {
+    json!({ "process": 2 })
+}
+
+struct Run<'a> {
+    pipeline: &'a Pipeline,
+    file: &'a File,
+    outputs: Vec<(Out, String)>,
+    /// The jobs that lead to an output.
+    needed: HashSet<usize>,
+    exif: Option<Exif>,
+    facts: Json,
+    space: Space,
+    photo: PhotoFile,
+    /// Where the manifests go too.
+    manifests: bool,
+}
+
+impl Run<'_> {
+    /// The jobs and outputs on top of `from`, None for the photo.
+    fn on(&self, from: Option<usize>, here: Here) -> Result<(), Stop> {
+        let (w, h) = here.size();
+        let mut facts = self.facts.clone();
+        (facts["width"], facts["height"]) = (w.into(), h.into());
+        let load = |p: &str| self.file.load(p);
+        // A job that is off hands on what it gets, so what is on top of it belongs here.
+        let (mut same, mut next, mut i) = (vec![from], vec![], 0);
+        while i < same.len() {
+            let base = same[i];
+            for (n, j) in self.pipeline.jobs.iter().enumerate().filter(|(n, j)| j.from == base && self.needed.contains(n)) {
+                if !j.runs(&facts) {
+                    println!("{}: off for this picture", safe(&j.name));
+                    same.push(Some(n));
+                    continue;
+                }
+                let r = j.apply(&facts, &load);
+                r.errors.iter().for_each(show);
+                let mut look = whole_look(r).ok_or(Mistake(String::new()))?;
+                look["process"] = json!(2);
+                next.push((n, look));
+            }
+            i += 1;
+        }
+        for (o, path) in self.outputs.iter().filter(|(o, _)| same.contains(&Some(o.from))) {
+            self.save(&here, o, path)?;
+        }
+        if next.is_empty() {
+            return Ok(());
+        }
+        let steps = here.steps.clone();
+        let mut picture = Some(here.picture()?);
+        let last = next.len() - 1;
+        for (i, (n, look)) in next.into_iter().enumerate() {
+            let input = if i == last { picture.take() } else { picture.clone() };
+            let mut steps = steps.clone();
+            steps.push(Step::new(&self.pipeline.jobs[n].name, &look));
+            let here = Here {
+                input: input.ok_or(Mistake("A job has no picture.".into()))?,
+                size: (w, h),
+                look: Some(look),
+                steps,
+            };
+            self.on(Some(n), here)?;
+        }
+        Ok(())
+    }
+
+    fn save(&self, here: &Here, o: &Out, path: &str) -> Result<(), Stop> {
+        let start = Instant::now();
+        let own = if self.space == Space::Srgb { Space::Srgb } else { Space::P3 };
+        let s = Settings {
+            format: find(&FORMATS, &o.format).unwrap_or(pandora_photo::Format::Jpeg),
+            quality: o.quality,
+            colours: o.colours.as_deref().and_then(|c| find(&COLOURS, c)),
+            bits: o.bits,
+            keep: find(&KEEP, &o.keep).unwrap_or(pandora_photo::Keep::Nothing),
+        };
+        let colours = s.colours.unwrap_or(own);
+        let (w, h, px) = draw(&here.input, here.size, here.look.as_ref().unwrap_or(&nothing()), colours)?;
+        let (w, h, px) = pandora_draw::smaller(px, w, h, o.long_side as usize);
+        let made = pack(w, h, px, colours, &s, self.exif.as_ref())?;
+        fs::write(path, &made.bytes).map_err(|e| Mistake(format!("Cannot write {path}: {e}")))?;
+        println!("{}: {w} x {h}, {:.1} s", safe(path), start.elapsed().as_secs_f32());
+        if self.manifests {
+            let to = manifest_for(path);
+            fs::write(&to, self.manifest(here, o, path, &s, &made)?).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
+        }
+        Ok(())
+    }
+
+    fn manifest(&self, here: &Here, o: &Out, path: &str, s: &Settings, made: &Made) -> Result<String, Stop> {
+        let mut files = vec![LookFile {
+            file: file_name(&self.file.name),
+            sha256: sha256(self.file.text.as_bytes()),
+        }];
+        for f in here
+            .steps
+            .iter()
+            .filter_map(|t| self.pipeline.jobs.iter().find(|j| j.name == t.name))
+            .flat_map(|j| &j.files)
+        {
+            let one = LookFile {
+                file: file_name(&f.path),
+                sha256: sha256(self.file.load(&f.path).unwrap_or_default().as_bytes()),
+            };
+            if !files.contains(&one) {
+                files.push(one);
+            }
+        }
+        // With every job off there is still a picture: the photo, drawn with nothing.
+        let mut jobs = here.steps.clone();
+        if jobs.is_empty() {
+            jobs.push(Step::new("photo", &nothing()));
+        }
+        summary(&Manifest {
+            name: pandora_core::to_name(&format!("{}-{}", self.pipeline.name, o.name)),
+            engine: env!("CARGO_PKG_VERSION").into(),
+            process: 2,
+            photo: self.photo.clone(),
+            files,
+            heal: vec![],
+            geometry: Default::default(),
+            look: Default::default(),
+            masks: vec![],
+            jobs,
+            output: Output {
+                long_side: o.long_side,
+                ..crate::manifest::output(path, s, made)
+            },
+        })
+    }
+}
+
+fn manifest_for(path: &str) -> String {
+    format!("{}.yaml", path.rsplit_once('.').map_or(path, |p| p.0))
+}
+
+/// said: --photo. only: names of jobs to look at, in place of the outputs.
+pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], manifests: bool) -> Result<(), Stop> {
+    let file = open(pipeline)?;
+    let p = Pipeline::read(&file.text, &file.name, &|p| file.load(p)).map_err(|e| {
+        e.iter().for_each(show);
+        Mistake(String::new())
+    })?;
+    let outs: Vec<Out> = if only.is_empty() {
+        p.outputs.clone()
+    } else {
+        let one = |n: &String| {
+            let names: Vec<&str> = p.jobs.iter().map(|j| j.name.as_str()).collect();
+            let at = names.iter().position(|j| j == n);
+            at.map(|i| Out::plain(n, i))
+                .ok_or(Usage(format!("There is no job \"{n}\". Use one of: {}", names.join(", "))))
+        };
+        only.iter().map(one).collect::<Result<_, _>>()?
+    };
+    if !Path::new(to).is_dir() {
+        return Err(Usage(format!("{to} is not a folder. The new photos go in one, like: -o finished")));
+    }
+    let name = file_name(photo);
+    let stem = name.rsplit_once('.').map_or(name.as_str(), |n| n.0);
+    let mut outputs: Vec<(Out, String)> = vec![];
+    for o in outs {
+        let ext = if o.format == "png" { "png" } else { "jpg" };
+        let path = Path::new(to).join(format!("{stem}-{}.{ext}", o.name)).to_string_lossy().into_owned();
+        // Pictures from last time are made again; nothing that was read is written over.
+        crate::not_over(&path, &[photo.to_string(), pipeline.to_string()])?;
+        if manifests {
+            crate::manifest::free(&manifest_for(&path), None)?;
+        }
+        if !outputs.iter().any(|(_, p)| *p == path) {
+            outputs.push((o, path));
+        }
+    }
+    let bytes = read_photo(photo)?;
+    let mut open = pandora_photo::open_deep(&bytes).map_err(|e| Mistake(format!("{photo}: {e}")))?;
+    let (w, h) = (open.w, open.h);
+    let mut facts = Exif::facts(open.exif.as_ref(), w, h);
+    if let (Some(f), Some(said)) = (facts.as_object_mut(), said.as_object()) {
+        f.extend(said.clone());
+    }
+    let needed = outputs.iter().flat_map(|(o, _)| p.chain(o.from)).collect();
+    let run = Run {
+        pipeline: &p,
+        file: &file,
+        needed,
+        space: open.space,
+        photo: PhotoFile {
+            file: name.clone(),
+            sha256: sha256(&bytes),
+            width: w as u32,
+            height: h as u32,
+            facts: Manifest::facts_from(&facts),
+        },
+        facts,
+        exif: open.exif.take(),
+        manifests,
+        outputs,
+    };
+    let px = std::mem::take(&mut open.rgba);
+    let first = Here {
+        input: Rc::new(Deep::new(w, h, open.space, px)),
+        size: (w, h),
+        look: None,
+        steps: vec![],
+    };
+    run.on(None, first)
+}

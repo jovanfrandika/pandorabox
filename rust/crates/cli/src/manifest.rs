@@ -1,9 +1,10 @@
 //! Making a picture, writing down how, and making the same one again.
 use crate::Stop::{self, Mistake, Usage};
-use crate::{files::safe, show};
+use crate::{files::safe, run::draw, show};
 use pandora_colour::Space;
 use pandora_core::manifest::{file_name, Manifest, Output};
 use pandora_core::LIMITS;
+use pandora_draw::Deep;
 use pandora_photo::{Exif, Format, Keep};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
@@ -41,36 +42,80 @@ pub fn read_photo(path: &str) -> Result<Vec<u8>, Stop> {
     fs::read(path).map_err(|e| Usage(format!("Cannot read {path}: {e}")))
 }
 
+/// The looks one after the other, each on the finished picture of the one before it.
+fn steps(mut photo: Deep, mut size: (usize, usize), looks: &[Json], colours: Space, long: usize, s: &Settings, exif: Option<&Exif>) -> Result<Made, Stop> {
+    let Some((last, before)) = looks.split_last() else {
+        return Err(Mistake("There is nothing to draw.".into()));
+    };
+    for look in before {
+        let (w, h, px) = draw(&photo, size, look, Space::Wide)?;
+        photo = Deep::new(w, h, Space::Wide, px);
+        size = (w, h);
+    }
+    let (w, h, px) = draw(&photo, size, last, colours)?;
+    drop(photo);
+    let (w, h, px) = pandora_draw::smaller(px, w, h, long);
+    pack(w, h, px, colours, s, exif)
+}
+
+/// A finished picture as a file.
+pub fn pack(w: usize, h: usize, px: Vec<[u16; 4]>, colours: Space, s: &Settings, exif: Option<&Exif>) -> Result<Made, Stop> {
+    let deep = s.bits == 16;
+    let mut sum = Sha256::new();
+    for row in px.chunks(4096) {
+        let row = row.as_flattened().iter();
+        if deep {
+            sum.update(row.flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>());
+        } else {
+            sum.update(row.map(|v| pandora_photo::to_8_bits(*v)).collect::<Vec<u8>>());
+        }
+    }
+    let pixels = sum.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let bytes = pandora_photo::save_deep(w, h, px, colours, s.format, s.quality, deep, exif, s.keep).map_err(Mistake)?;
+    Ok(Made {
+        bytes,
+        w,
+        h,
+        from: (w, h),
+        colours,
+        pixels,
+    })
+}
+
+/// A manifest of jobs on a photo.
+fn make_jobs(name: &str, photo: &[u8], m: &Manifest, colours: Space, s: &Settings) -> Result<Made, Stop> {
+    let mut p = pandora_photo::open_deep(photo).map_err(|e| Mistake(format!("{name}: {e}")))?;
+    let (w, h) = (p.w, p.h);
+    let mut px = std::mem::take(&mut p.rgba);
+    pandora_draw::heal(&mut px, w, h, &m.full_look()["heal"]);
+    let photo = Deep::new(w, h, p.space, px);
+    steps(photo, (w, h), &m.looks(), colours, m.output.long_side as usize, s, p.exif.as_ref())
+}
+
+/// The text of a manifest. What is written down has to be what was drawn.
+pub fn summary(m: &Manifest) -> Result<String, Stop> {
+    let text = m.write();
+    match Manifest::read(&text, "manifest") {
+        Ok(back) if back.same_look(m) => Ok(text),
+        _ => Err(Mistake("The photo is ready, but its manifest could not be written.".into())),
+    }
+}
+
 /// look: with its process and masks. It can depend on the facts of the photo.
 pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, Stop>, s: &Settings) -> Result<(Made, Json), Stop> {
     let wrong = |e: String| Mistake(format!("{name}: {e}"));
     let mut p = pandora_photo::open_deep(photo).map_err(wrong)?;
-    let (mut w, mut h) = (p.w, p.h);
+    let (w, h) = (p.w, p.h);
     let size = (w, h);
     let look = look(&Exif::facts(p.exif.as_ref(), w, h))?;
     let (bytes, colours, pixels) = if look["process"] == 2 {
         let colours = s.colours.unwrap_or(if p.space == Space::Srgb { Space::Srgb } else { Space::P3 });
-        let read = pandora_draw::Look2::read(&look, w, h).map_err(Mistake)?;
         let mut px = std::mem::take(&mut p.rgba);
         pandora_draw::heal(&mut px, w, h, &look["heal"]);
-        let photo = pandora_draw::Deep::new(w, h, p.space, px);
-        let frame = pandora_draw::Frame::read(&look["geometry"], w, h);
-        let px = pandora_draw::draw_framed(&photo, &read, &frame, colours);
-        (w, h) = frame.out;
-        drop(photo);
-        let deep = s.bits == 16;
-        let mut sum = Sha256::new();
-        for row in px.chunks(4096) {
-            let row = row.as_flattened().iter();
-            if deep {
-                sum.update(row.flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>());
-            } else {
-                sum.update(row.map(|v| pandora_photo::to_8_bits(*v)).collect::<Vec<u8>>());
-            }
-        }
-        let pixels = sum.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        let bytes = pandora_photo::save_deep(w, h, px, colours, s.format, s.quality, deep, p.exif.as_ref(), s.keep);
-        (bytes.map_err(Mistake)?, colours, pixels)
+        let photo = Deep::new(w, h, p.space, px);
+        let mut made = steps(photo, (w, h), std::slice::from_ref(&look), colours, 0, s, p.exif.as_ref())?;
+        made.from = size;
+        return Ok((made, look));
     } else {
         if s.colours.is_some_and(|c| c != Space::Srgb) || s.bits != 8 {
             return Err(Usage("P3 colours and 16 bits need \"process: 2\" in a file, or --process 2".into()));
@@ -98,7 +143,7 @@ pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, S
 
 pub const KEEP: [(&str, Keep); 3] = [("nothing", Keep::Nothing), ("no-location", Keep::NoLocation), ("all", Keep::All)];
 pub const COLOURS: [(&str, Space); 2] = [("srgb", Space::Srgb), ("p3", Space::P3)];
-const FORMATS: [(&str, Format); 2] = [("jpeg", Format::Jpeg), ("png", Format::Png)];
+pub const FORMATS: [(&str, Format); 2] = [("jpeg", Format::Jpeg), ("png", Format::Png)];
 fn name<T: PartialEq>(list: &[(&str, T)], v: &T) -> String {
     list.iter().find(|(_, x)| x == v).map_or(String::new(), |(n, _)| (*n).into())
 }
@@ -114,6 +159,7 @@ pub fn output(path: &str, s: &Settings, made: &Made) -> Output {
         colours: name(&COLOURS, &made.colours),
         bits: s.bits,
         keep: name(&KEEP, &s.keep),
+        long_side: 0,
         sha256: sha256(&made.bytes),
         pixels: made.pixels.clone(),
     }
@@ -158,7 +204,11 @@ pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&s
         bits: o.bits,
         keep,
     };
-    let (made, _) = make(photo, &bytes, |_| Ok(m.full_look()), &s)?;
+    let made = if m.jobs.is_empty() && o.long_side == 0 {
+        make(photo, &bytes, |_| Ok(m.full_look()), &s)?.0
+    } else {
+        make_jobs(photo, &bytes, &m, colours, &s)?
+    };
     if let Some(to) = to {
         fs::write(to, &made.bytes).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
     }
@@ -181,7 +231,10 @@ pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&s
     println!("{}: {same}", safe(to.unwrap_or(photo)));
     if let Some(path) = again {
         m.engine = env!("CARGO_PKG_VERSION").into();
-        m.output = self::output(to.unwrap_or(&o.file), &s, &made);
+        m.output = Output {
+            long_side: o.long_side,
+            ..self::output(to.unwrap_or(&o.file), &s, &made)
+        };
         fs::write(path, m.write()).map_err(|e| Mistake(format!("Cannot write {path}: {e}")))?;
         println!("{}: how it was made", safe(path));
     }
