@@ -86,7 +86,7 @@ that on Linux, Windows and macOS.
 ## Use it in a program
 
 ```js
-import { apply, compile, update, write } from 'pandorabox';
+import { apply, compile, readManifest, update, write, writeManifest } from 'pandorabox';
 
 const { preset, errors } = compile(text, {
   file: 'night-street.yaml',
@@ -102,6 +102,9 @@ apply([{ file: 'film.yaml', text: film }, { file: 'night-street.yaml', text, val
 
 write({ name: 'my-look', look }); // back to YAML
 update(text, { contrast: 20 });   // change one setting, keep comments and formulas
+
+const { manifest } = readManifest(edit); // a manifest as plain data
+writeManifest(manifest);                 // { text, errors }: and back, for edits made in your program
 ```
 
 Install it from the package of a [release](https://github.com/spelvia/pandorabox/releases): it has the
