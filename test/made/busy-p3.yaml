@@ -93,5 +93,5 @@ spec:
     bits: 8
     keep: nothing
     quality: 90
-    sha256: "eff0b7a0f771823f551c13022d38efa116cb3aee93c93c8044641526bf97f7d6"
-    pixels: "76351aad0039734ec8054bd6fcbb4dc083a834a81dae116a1a7ec2eb4aa7da42"
+    sha256: "e176cffd8f56e4cac37afa11f900b5b4cfa874595d5bb9073b125f2dc7f7b2db"
+    pixels: "56ab2ce8eec299c7902dd14171316e4c1f85f021058d6b9755a89b917fa28479"

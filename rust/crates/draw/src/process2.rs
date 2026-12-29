@@ -41,6 +41,8 @@ struct Draw<'a> {
     /// Brightness weights of the photo's own colours, and the way out of them.
     luma: V3,
     from: M3,
+    to_srgb: M3,
+    from_srgb: M3,
     t: Tables,
 }
 
@@ -305,13 +307,19 @@ impl Draw<'_> {
             curves: &curves,
         };
         c = tone.colour(c);
-        for (own, k) in &curves {
-            if let Some(t) = &own.each {
-                c = [0, 1, 2].map(|i| {
-                    let g = encode(c[i].clamp(0.0, 1.0));
-                    decode(lerp(g, table(g, |n| t[n][i]), *k))
-                });
+        // The red, green and blue that people know, sRGB's: in the wide ones, more
+        // green would also take red away. What is outside them stays outside.
+        if curves.iter().any(|(own, _)| own.each.is_some()) {
+            c = times(&self.to_srgb, c);
+            for (own, k) in &curves {
+                if let Some(t) = &own.each {
+                    c = [0, 1, 2].map(|i| {
+                        let g = encode(c[i].clamp(0.0, 1.0));
+                        c[i] + decode(lerp(g, table(g, |n| t[n][i]), *k)) - decode(g)
+                    });
+                }
             }
+            c = times(&self.from_srgb, c);
         }
         if a.recolours() {
             c = self.colour(c, a, uv);
@@ -404,6 +412,8 @@ pub fn draw(photo: &Deep, look: &Look2, out: Space) -> Vec<[u16; 4]> {
         side: [aspect.min(1.0) as f32, (1.0 / aspect).min(1.0) as f32],
         luma: photo.space.luma(),
         from: between(photo.space, Space::Wide),
+        to_srgb: between(Space::Wide, Space::Srgb),
+        from_srgb: between(Space::Srgb, Space::Wide),
         t: Tables::new(out),
     };
     let mut px = vec![[0; 4]; photo.w * photo.h];

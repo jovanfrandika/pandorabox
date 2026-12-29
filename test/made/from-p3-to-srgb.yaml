@@ -63,5 +63,5 @@ spec:
     colours: srgb
     bits: 8
     keep: nothing
-    sha256: "efbdf2031d1319e02c0e0b29592b67f861c8d81896719bdbe6ce290f5d838d9a"
-    pixels: "08d491c295e3c8503305d5efd48d18cfc02fd830f4ca79b967aba3cca00d2f2b"
+    sha256: "61799cbc28aef066a07bf7f1c4c9c858c3839611941dc70bdd1978bf6d3ea551"
+    pixels: "02bece86a4e08241a2f8f4e7d9bd7bda96e027c08943996f2418554bbae3850f"

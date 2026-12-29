@@ -183,3 +183,20 @@ fn half_way_bright_is_one_stop() {
     let out = run(8, 8, Space::Srgb, Space::Srgb, json!({ "exposure": -50 }), |_, _| [encode(0.4); 3]);
     assert!((decode(out[0][0]) - 0.2).abs() < 0.002);
 }
+
+#[test]
+fn a_curve_of_one_colour_leaves_the_others_alone() {
+    for (i, name) in ["r", "g", "b"].into_iter().enumerate() {
+        let look = json!({ "curves": { name: [[0, 0], [0.5, 0.7], [1, 1]] } });
+        for c in run(64, 8, Space::Srgb, Space::Srgb, look, |_, _| [0.4, 0.5, 0.45]) {
+            for (k, was) in [0.4, 0.5, 0.45].into_iter().enumerate() {
+                let by = c[k] - was;
+                assert!(if k == i { by > 0.1 } else { by.abs() < 0.004 }, "{name}: {c:?}");
+            }
+        }
+    }
+    // And a colour outside sRGB stays there.
+    let look = json!({ "curves": { "b": [[0, 0], [0.5, 0.6], [1, 1]] } });
+    let c = run(8, 8, Space::P3, Space::P3, look, |_, _| [1.0, 0.0, 0.0])[9];
+    assert!(c[0] > 0.98 && c[1] < 0.03, "{c:?}");
+}
