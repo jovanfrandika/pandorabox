@@ -284,6 +284,18 @@ fn shares(from: usize, to: usize) -> Vec<(usize, Vec<f32>)> {
     (0..to).map(one).collect()
 }
 
+/// A finished picture with a longer side of at most `long`. 0: as it is.
+pub fn smaller(px: Vec<[u16; 4]>, w: usize, h: usize, long: usize) -> (usize, usize, Vec<[u16; 4]>) {
+    let most = w.max(h);
+    if long == 0 || long >= most {
+        return (w, h, px);
+    }
+    let size = |n: usize| ((n as f64 * long as f64 / most as f64).round() as usize).max(1);
+    let (nw, nh) = (size(w), size(h));
+    let out = shrink(&px, w, h, nw, nh);
+    (nw, nh, out)
+}
+
 /// Makes a finished picture smaller, with light and not with the numbers of the
 /// file: or fine bright lines would get darker.
 pub(crate) fn shrink(px: &[[u16; 4]], w: usize, h: usize, nw: usize, nh: usize) -> Vec<[u16; 4]> {

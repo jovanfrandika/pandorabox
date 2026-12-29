@@ -3,7 +3,7 @@
 use crate::formula::Val;
 use crate::geometry;
 use crate::js;
-use crate::preset::{digits, finished, get, share, Kind, Part, Problem, Reader, Shape, API_VERSION};
+use crate::preset::{digits, finished, get, share, Entry, Kind, Part, Problem, Reader, Shape, API_VERSION};
 use crate::settings::{mask_settings, settings, shapes};
 use crate::write::{body, head, quoted};
 use crate::yaml::{Node, Source};
@@ -27,7 +27,80 @@ pub struct Manifest {
     pub geometry: Map<String, Json>,
     pub look: Map<String, Json>,
     pub masks: Vec<(String, Area, Map<String, Json>)>,
+    /// Of a pipeline, from the photo to this picture. Then there is nothing in the
+    /// geometry, the look and the masks above.
+    pub jobs: Vec<Step>,
     pub output: Output,
+}
+/// One job: it starts from the finished picture of the one before it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub name: String,
+    pub geometry: Map<String, Json>,
+    pub look: Map<String, Json>,
+    pub masks: Vec<(String, Area, Map<String, Json>)>,
+}
+impl Step {
+    /// look: finished, with its geometry and masks.
+    pub fn new(name: &str, look: &Json) -> Step {
+        let masks = look["masks"].as_array().into_iter().flatten().filter_map(|m| {
+            Some((
+                m["name"].as_str()?.to_string(),
+                Area::Drawn(Shape::read(&m["shape"])?),
+                m["look"].as_object()?.clone(),
+            ))
+        });
+        let mut own = look.as_object().cloned().unwrap_or_default();
+        own.remove("geometry");
+        own.remove("masks");
+        Step {
+            name: name.into(),
+            geometry: Manifest::geometry_of(look),
+            look: own,
+            masks: masks.collect(),
+        }
+    }
+    /// The look as the drawing wants it: one object with the masks in it.
+    pub fn full_look(&self, process: u8) -> Json {
+        let mut out = self.look.clone();
+        if process > 1 {
+            out.insert("process".into(), process.into());
+        }
+        if !self.geometry.is_empty() {
+            out.insert("geometry".into(), self.geometry.clone().into());
+        }
+        if !self.masks.is_empty() {
+            let list = self.masks.iter().map(|(n, s, l)| json!({ "name": n, "shape": s.json(), "look": l }));
+            out.insert("masks".into(), list.collect());
+        }
+        out.into()
+    }
+    /// ind: how far in.
+    fn write(&self, o: &mut String, process: u8, ind: usize) {
+        let mut own = geometry::write(&self.geometry);
+        let look = body(settings(), &self.look, 2, false);
+        own += &if look.is_empty() {
+            "  look: {}\n".to_string()
+        } else {
+            format!("  look:\n{look}")
+        };
+        if !self.masks.is_empty() {
+            own += "  masks:\n";
+        }
+        for (name, area, look) in &self.masks {
+            let _ = writeln!(own, "    - name: {}", quoted(name));
+            area.write(&mut own);
+            let look = body(mask_settings(process), look, 4, false);
+            own += &if look.is_empty() {
+                "      look: {}\n".to_string()
+            } else {
+                format!("      look:\n{look}")
+            };
+        }
+        for l in own.lines() {
+            let _ = writeln!(o, "{}{l}", " ".repeat(ind));
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PhotoFile {
@@ -120,6 +193,8 @@ pub struct Output {
     pub colours: String,
     pub bits: u8,
     pub keep: String,
+    /// Made smaller at the end, after all jobs. 0: not.
+    pub long_side: u32,
     /// Of the file, and of its pixels only. Both empty when nobody made it yet.
     pub sha256: String,
     pub pixels: String,
@@ -158,13 +233,20 @@ impl Manifest {
         }
         out.into()
     }
+    /// The look of each job in turn; without jobs there is one.
+    pub fn looks(&self) -> Vec<Json> {
+        if self.jobs.is_empty() {
+            return vec![self.full_look()];
+        }
+        self.jobs.iter().map(|j| j.full_look(self.process)).collect()
+    }
 
     /// Everything in it, for another program. `from_json` takes the same.
     pub fn json(&self) -> Json {
         let mut look = self.full_look();
         let (heal, geometry, masks) = ["heal", "geometry", "masks"].map(|k| look.as_object_mut().and_then(|l| l.remove(k))).into();
         let (p, t) = (&self.photo, &self.output);
-        json!({
+        let mut out = json!({
             "name": self.name, "engine": self.engine, "process": self.process,
             "photo": {
                 "file": p.file, "sha256": p.sha256, "width": p.width, "height": p.height,
@@ -179,7 +261,19 @@ impl Manifest {
                 "file": t.file, "format": t.format, "quality": t.quality, "colours": t.colours, "bits": t.bits, "keep": t.keep,
                 "sha256": t.sha256, "pixels": t.pixels,
             },
-        })
+        });
+        if !self.jobs.is_empty() {
+            let one = |j: &Step| {
+                let mut look = j.full_look(self.process);
+                let (geometry, masks) = ["geometry", "masks"].map(|k| look.as_object_mut().and_then(|l| l.remove(k))).into();
+                json!({ "name": j.name, "geometry": geometry.unwrap_or_else(|| json!({})), "look": look, "masks": masks.unwrap_or_else(|| json!([])) })
+            };
+            out["jobs"] = self.jobs.iter().map(one).collect();
+        }
+        if t.long_side > 0 {
+            out["output"]["longSide"] = t.long_side.into();
+        }
+        out
     }
 
     /// What another program made, as the text of a manifest. It is read back first:
@@ -242,13 +336,24 @@ impl Manifest {
                 clone: s["method"] == "clone",
             })
         };
-        let mut geometry = v["geometry"].clone();
-        for v in geometry.as_object_mut().into_iter().flat_map(Map::values_mut) {
-            match v {
-                Json::Array(l) => l.iter_mut().for_each(four),
-                v => four(v),
+        let lies = |v: &Json| {
+            let mut geometry = v["geometry"].clone();
+            for v in geometry.as_object_mut().into_iter().flat_map(Map::values_mut) {
+                match v {
+                    Json::Array(l) => l.iter_mut().for_each(four),
+                    v => four(v),
+                }
             }
-        }
+            geometry::plain(&geometry)
+        };
+        let job = |j: &Json| {
+            Some(Step {
+                name: text(&j["name"]),
+                geometry: lies(j),
+                look: j["look"].as_object()?.clone(),
+                masks: list(&j["masks"]).iter().map(mask).collect::<Option<_>>()?,
+            })
+        };
         Some(Manifest {
             name: crate::to_name(&text(&v["name"])),
             engine: env!("CARGO_PKG_VERSION").into(),
@@ -268,9 +373,10 @@ impl Manifest {
                 })
                 .collect(),
             heal: list(&v["heal"]).iter().map(spot).collect::<Option<_>>()?,
-            geometry: geometry::plain(&geometry),
+            geometry: lies(v),
             look: v["look"].as_object()?.clone(),
             masks: list(&v["masks"]).iter().map(mask).collect::<Option<_>>()?,
+            jobs: list(&v["jobs"]).iter().map(job).collect::<Option<_>>()?,
             output: Output {
                 file: file_name(&text(&t["file"])),
                 format: text(&t["format"]),
@@ -278,6 +384,7 @@ impl Manifest {
                 colours: text(&t["colours"]),
                 bits: t["bits"].as_u64().and_then(|n| u8::try_from(n).ok())?,
                 keep: text(&t["keep"]),
+                long_side: t["longSide"].as_u64().map_or(Some(0), |n| u32::try_from(n).ok())?,
                 sha256: text(&t["sha256"]),
                 pixels: text(&t["pixels"]),
             },
@@ -299,8 +406,21 @@ impl Manifest {
             }
             out
         };
-        let masks = |m: &Manifest| m.masks.iter().map(|(n, s, l)| (n.clone(), s.json().to_string(), mean(l))).collect::<Vec<_>>();
-        self.process == o.process && self.heal == o.heal && self.geometry == o.geometry && mean(&self.look) == mean(&o.look) && masks(self) == masks(o)
+        let of = |l: &[(String, Area, Map<String, Json>)]| l.iter().map(|(n, s, l)| (n.clone(), s.json().to_string(), mean(l))).collect::<Vec<_>>();
+        let masks = |m: &Manifest| of(&m.masks);
+        let jobs = |m: &Manifest| {
+            m.jobs
+                .iter()
+                .map(|j| (j.name.clone(), j.geometry.clone(), mean(&j.look), of(&j.masks)))
+                .collect::<Vec<_>>()
+        };
+        jobs(self) == jobs(o)
+            && self.output.long_side == o.output.long_side
+            && self.process == o.process
+            && self.heal == o.heal
+            && self.geometry == o.geometry
+            && mean(&self.look) == mean(&o.look)
+            && masks(self) == masks(o)
     }
 
     pub fn write(&self) -> String {
@@ -338,25 +458,20 @@ impl Manifest {
                 o += "      method: clone\n";
             }
         }
-        o += &geometry::write(&self.geometry);
-        let look = body(settings(), &self.look, 2, false);
-        o += &if look.is_empty() {
-            "  look: {}\n".to_string()
-        } else {
-            format!("  look:\n{look}")
-        };
-        if !self.masks.is_empty() {
-            o += "  masks:\n";
-        }
-        for (name, area, look) in &self.masks {
-            let _ = writeln!(o, "    - name: {}", quoted(name));
-            area.write(&mut o);
-            let look = body(mask_settings(self.process), look, 4, false);
-            o += &if look.is_empty() {
-                "      look: {}\n".to_string()
-            } else {
-                format!("      look:\n{look}")
+        if self.jobs.is_empty() {
+            let one = Step {
+                name: String::new(),
+                geometry: self.geometry.clone(),
+                look: self.look.clone(),
+                masks: self.masks.clone(),
             };
+            one.write(&mut o, self.process, 0);
+        } else {
+            o += "  jobs: # each on top of the one before it\n";
+        }
+        for j in &self.jobs {
+            let _ = writeln!(o, "    - name: {}", quoted(&j.name));
+            j.write(&mut o, self.process, 4);
         }
         let t = &self.output;
         let _ = writeln!(
@@ -370,6 +485,9 @@ impl Manifest {
         );
         if t.format == "jpeg" {
             let _ = writeln!(o, "    quality: {}", t.quality);
+        }
+        if t.long_side > 0 {
+            let _ = writeln!(o, "    longSide: {}", t.long_side);
         }
         if !t.pixels.is_empty() {
             let _ = writeln!(o, "    sha256: {}\n    pixels: {}", quoted(&t.sha256), quoted(&t.pixels));
@@ -410,21 +528,23 @@ fn hash(r: &mut Reader, n: Option<&Node>, what: &str) -> String {
         }
     }
 }
-fn choice(r: &mut Reader, n: Option<&Node>, what: &str, list: &[&str]) -> String {
-    match n.and_then(Node::text).filter(|t| list.contains(t)) {
-        Some(t) => t.into(),
-        None => {
-            r.report(format!("{what} is one of: {}.", list.join(", ")), n.map_or(0, |n| n.at));
-            String::new()
+impl Reader<'_> {
+    pub(crate) fn choice(&mut self, n: Option<&Node>, what: &str, list: &[&str]) -> String {
+        match n.and_then(Node::text).filter(|t| list.contains(t)) {
+            Some(t) => t.into(),
+            None => {
+                self.report(format!("{what} is one of: {}.", list.join(", ")), n.map_or(0, |n| n.at));
+                String::new()
+            }
         }
     }
-}
-fn whole(r: &mut Reader, n: Option<&Node>, what: &str, min: f64, max: f64) -> f64 {
-    match n.and_then(Node::number).filter(|v| v.fract() == 0.0 && (min..=max).contains(v)) {
-        Some(v) => v,
-        None => {
-            r.report(format!("{what} is a whole number from {min} to {max}."), n.map_or(0, |n| n.at));
-            min
+    pub(crate) fn whole(&mut self, n: Option<&Node>, what: &str, min: f64, max: f64) -> f64 {
+        match n.and_then(Node::number).filter(|v| v.fract() == 0.0 && (min..=max).contains(v)) {
+            Some(v) => v,
+            None => {
+                self.report(format!("{what} is a whole number from {min} to {max}."), n.map_or(0, |n| n.at));
+                min
+            }
         }
     }
 }
@@ -458,7 +578,7 @@ fn spots(r: &mut Reader, list: Option<&Node>, process: u8) -> Vec<Spot> {
         if size.is_none() {
             r.report("\"size\" is a radius from 0.1% to 15%.", get(&s, "size").unwrap_or(n).at);
         }
-        let method = get(&s, "method").map_or("heal".into(), |n| choice(r, Some(n), "The method", &["heal", "clone"]));
+        let method = get(&s, "method").map_or("heal".into(), |n| r.choice(Some(n), "The method", &["heal", "clone"]));
         if let (Some(at), Some(size), Some(from)) = (at, size, from) {
             out.push(Spot {
                 at,
@@ -521,51 +641,13 @@ fn strokes(r: &mut Reader, list: &Node, process: u8) -> Vec<Stroke> {
     out
 }
 
-fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
-    let top = r.entries(root, Some(&["apiVersion", "kind", "metadata", "spec"]), "A manifest");
-    if get(&top, "apiVersion").and_then(Node::text) != Some(API_VERSION) || get(&top, "kind").and_then(Node::text) != Some("Edit") {
-        r.report(format!("A manifest starts with \"apiVersion: {API_VERSION}\" and \"kind: Edit\"."), 0);
-        return None;
-    }
-    let meta = r.entries(get(&top, "metadata"), Some(&["name", "description"]), "\"metadata\"");
-    let name = r.text(get(&meta, "name"), "The name", 200);
-    let spec = r.entries(
-        get(&top, "spec"),
-        Some(&["engine", "process", "photo", "files", "heal", "geometry", "look", "masks", "output"]),
-        "The spec of a manifest",
-    );
-    let mut process = 0;
-    match get(&spec, "process") {
-        Some(n) => r.process(n, &mut process),
-        None => r.report("A manifest says which \"process\" it is for.", 0),
-    }
-    if process == 0 {
-        return None;
-    }
-    let p = r.entries(
-        get(&spec, "photo"),
-        Some(&["file", "sha256", "width", "height", "iso", "aperture", "shutter", "focalLength"]),
-        "\"photo\"",
-    );
-    let photo = PhotoFile {
-        file: r.text(get(&p, "file"), "The file", 200),
-        sha256: hash(r, get(&p, "sha256"), "The sha256 of the photo"),
-        width: whole(r, get(&p, "width"), "The width", 1.0, 65535.0) as u32,
-        height: whole(r, get(&p, "height"), "The height", 1.0, 65535.0) as u32,
-        facts: FACTS.iter().filter_map(|k| Some(((*k).to_string(), get(&p, k)?.number()?))).collect(),
-    };
-    let mut files = vec![];
-    for n in get(&spec, "files").and_then(Node::seq).unwrap_or(&[]) {
-        let f = r.entries(Some(n), Some(&["file", "sha256"]), "A file");
-        files.push(LookFile {
-            file: r.text(get(&f, "file"), "The file", 200),
-            sha256: hash(r, get(&f, "sha256"), "The sha256 of a file"),
-        });
-    }
-    let heal = spots(r, get(&spec, "heal"), process);
-    let look = finished(r, &spec, Kind::Preset, process);
+type Settings = Map<String, Json>;
+type Masks = Vec<(String, Area, Settings)>;
+/// The look, geometry and masks of a manifest, or of one of its jobs.
+fn step(r: &mut Reader, spec: &[Entry], process: u8) -> (Option<(Settings, Settings)>, Masks) {
+    let look = finished(r, spec, Kind::Preset, process);
     let mut masks = vec![];
-    for n in get(&spec, "masks").and_then(Node::seq).unwrap_or(&[]) {
+    for n in get(spec, "masks").and_then(Node::seq).unwrap_or(&[]) {
         let m = r.entries(Some(n), Some(&["name", "linear", "radial", "brush", "invert", "look"]), "A mask");
         let name = r.text(get(&m, "name"), "The name", 200);
         let painted = get(&m, "brush").map(|b| strokes(r, b, process));
@@ -587,20 +669,88 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     }
     let most = if process > 1 { LIMITS.more_masks } else { LIMITS.masks };
     if masks.len() > most {
-        r.report(format!("At most {most} masks fit on one photo."), get(&spec, "masks").map_or(0, |n| n.at));
+        r.report(format!("At most {most} masks fit on one photo."), get(spec, "masks").map_or(0, |n| n.at));
+    }
+    let look = look.and_then(|l| l.look).map(|mut look| {
+        // As `plain` has it, so that a manifest that was read is like the one written.
+        let geometry = geometry::plain(&look.remove("geometry").unwrap_or_default());
+        (look, geometry)
+    });
+    (look, masks)
+}
+
+fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
+    let top = r.entries(root, Some(&["apiVersion", "kind", "metadata", "spec"]), "A manifest");
+    if get(&top, "apiVersion").and_then(Node::text) != Some(API_VERSION) || get(&top, "kind").and_then(Node::text) != Some("Edit") {
+        r.report(format!("A manifest starts with \"apiVersion: {API_VERSION}\" and \"kind: Edit\"."), 0);
+        return None;
+    }
+    let meta = r.entries(get(&top, "metadata"), Some(&["name", "description"]), "\"metadata\"");
+    let name = r.text(get(&meta, "name"), "The name", 200);
+    let spec = r.entries(
+        get(&top, "spec"),
+        Some(&["engine", "process", "photo", "files", "heal", "geometry", "look", "masks", "jobs", "output"]),
+        "The spec of a manifest",
+    );
+    let mut process = 0;
+    match get(&spec, "process") {
+        Some(n) => r.process(n, &mut process),
+        None => r.report("A manifest says which \"process\" it is for.", 0),
+    }
+    if process == 0 {
+        return None;
+    }
+    let p = r.entries(
+        get(&spec, "photo"),
+        Some(&["file", "sha256", "width", "height", "iso", "aperture", "shutter", "focalLength"]),
+        "\"photo\"",
+    );
+    let photo = PhotoFile {
+        file: r.text(get(&p, "file"), "The file", 200),
+        sha256: hash(r, get(&p, "sha256"), "The sha256 of the photo"),
+        width: r.whole(get(&p, "width"), "The width", 1.0, 65535.0) as u32,
+        height: r.whole(get(&p, "height"), "The height", 1.0, 65535.0) as u32,
+        facts: FACTS.iter().filter_map(|k| Some(((*k).to_string(), get(&p, k)?.number()?))).collect(),
+    };
+    let mut files = vec![];
+    for n in get(&spec, "files").and_then(Node::seq).unwrap_or(&[]) {
+        let f = r.entries(Some(n), Some(&["file", "sha256"]), "A file");
+        files.push(LookFile {
+            file: r.text(get(&f, "file"), "The file", 200),
+            sha256: hash(r, get(&f, "sha256"), "The sha256 of a file"),
+        });
+    }
+    let heal = spots(r, get(&spec, "heal"), process);
+    let (look, masks) = step(r, &spec, process);
+    let mut jobs = vec![];
+    if let Some(node) = get(&spec, "jobs").filter(|n| !n.is_null()) {
+        let list = node.seq().unwrap_or(&[]);
+        if process < 2 || list.is_empty() || list.len() > LIMITS.jobs {
+            r.report(format!("\"jobs\" is a list of 1 to {} jobs, and needs \"process: 2\".", LIMITS.jobs), node.at);
+        }
+        if let Some(both) = ["geometry", "look", "masks"].iter().find_map(|k| get(&spec, k)) {
+            r.report("With \"jobs\", all looks, masks and geometry are in the jobs.", both.at);
+        }
+        for n in list.iter().take(LIMITS.jobs) {
+            let e = r.entries(Some(n), Some(&["name", "geometry", "look", "masks"]), "A job");
+            let name = r.text(get(&e, "name"), "The name", 200);
+            if let (Some((look, geometry)), masks) = step(r, &e, process) {
+                jobs.push(Step { name, geometry, look, masks });
+            }
+        }
     }
     let t = r.entries(
         get(&spec, "output"),
-        Some(&["file", "format", "colours", "bits", "keep", "quality", "sha256", "pixels"]),
+        Some(&["file", "format", "colours", "bits", "keep", "quality", "longSide", "sha256", "pixels"]),
         "\"output\"",
     );
-    let format = choice(r, get(&t, "format"), "The format", &FORMATS);
+    let format = r.choice(get(&t, "format"), "The format", &FORMATS);
     let quality = if format == "jpeg" {
-        whole(r, get(&t, "quality"), "The quality", 1.0, 100.0) as u8
+        r.whole(get(&t, "quality"), "The quality", 1.0, 100.0) as u8
     } else {
         100
     };
-    let bits = whole(r, get(&t, "bits"), "\"bits\"", 8.0, 16.0) as u8;
+    let bits = r.whole(get(&t, "bits"), "\"bits\"", 8.0, 16.0) as u8;
     if bits != 8 && !(bits == 16 && format == "png" && process > 1) {
         r.report("\"bits\" is 8, or 16 for a PNG with process 2.", get(&t, "bits").map_or(0, |n| n.at));
     }
@@ -612,15 +762,14 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
         file: r.text(get(&t, "file"), "The file", 200),
         format,
         quality,
-        colours: choice(r, get(&t, "colours"), "\"colours\"", &COLOURS),
+        colours: r.choice(get(&t, "colours"), "\"colours\"", &COLOURS),
         bits,
-        keep: choice(r, get(&t, "keep"), "\"keep\"", &KEEP),
+        keep: r.choice(get(&t, "keep"), "\"keep\"", &KEEP),
+        long_side: get(&t, "longSide").map_or(0, |n| r.whole(Some(n), "\"longSide\"", 1.0, 65535.0) as u32),
         sha256,
         pixels,
     };
-    let mut look = look?.look?;
-    // As `plain` has it, so that a manifest that was read is like the one written.
-    let geometry = geometry::plain(&look.remove("geometry").unwrap_or_default());
+    let (look, geometry) = look?;
     Some(Manifest {
         name,
         engine: r.text(get(&spec, "engine"), "The engine", 40),
@@ -631,6 +780,7 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
         geometry,
         look,
         masks,
+        jobs,
         output,
     })
 }

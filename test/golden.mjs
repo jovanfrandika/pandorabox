@@ -13,7 +13,7 @@ const load = (p) => { try { return readFileSync(at(`../examples/${p}`), 'utf8');
 
 export function golden() {
   const out = {};
-  for (const file of readdirSync(at('../examples'), { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => f.endsWith('.yaml')).sort()) {
+  for (const file of readdirSync(at('../examples'), { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => f.endsWith('.yaml') && !load(f).includes('kind: Pipeline')).sort()) {
     const { preset, errors } = compile(load(file), { file, load });
     if (!preset) throw new Error(`${file}: ${errors[0].message}`);
     out[file] = Object.fromEntries(Object.entries(PHOTOS).map(([name, photo]) => {

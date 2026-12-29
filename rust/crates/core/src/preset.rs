@@ -30,6 +30,8 @@ pub struct Limits {
     pub stroke_points: usize,
     /// A manifest with brushes is long.
     pub manifest_size: usize,
+    /// Of a pipeline, and the pictures it makes.
+    pub jobs: usize,
     pub gap: f64,
     /// More mistakes than this are not looked for.
     pub errors: usize,
@@ -50,6 +52,7 @@ pub const LIMITS: Limits = Limits {
     strokes: 500,
     stroke_points: 2000,
     manifest_size: 8 * 1024 * 1024,
+    jobs: 20,
     gap: 0.01,
     errors: 50,
 };
@@ -184,9 +187,18 @@ impl Def {
 
 /// A number or a formula.
 #[derive(Debug, Clone)]
-struct Amount {
+pub(crate) struct Amount {
     run: Run,
     place: Place,
+}
+impl Amount {
+    /// For what `test` read.
+    pub(crate) fn yes(&self, photo: &Facts) -> bool {
+        match &self.run {
+            Run::Is(v) => *v == 1.0,
+            Run::Formula(f) | Run::Test(f) => f.run(photo) == Some(Val::YesNo(true)),
+        }
+    }
 }
 #[derive(Debug, Clone)]
 enum Run {
@@ -668,7 +680,7 @@ impl Reader<'_> {
     }
 
     /// true, false, or a formula that says so.
-    fn test(&mut self, node: &Node, scope: &Scope, what: &str) -> Option<Amount> {
+    pub(crate) fn test(&mut self, node: &Node, scope: &Scope, what: &str) -> Option<Amount> {
         let place = self.src.place(node.at);
         if let Y::Is(Val::YesNo(b)) = node.kind {
             return Some(Amount {
@@ -824,6 +836,10 @@ impl Reading<'_> {
         let top = r.entries(src.root.as_ref(), Some(&["apiVersion", "kind", "metadata", "spec"]), "A Pandora file");
         let said = get(&top, "kind");
         let Some(own) = Kind::ALL.into_iter().find(|k| said.and_then(Node::text) == Some(k.name())) else {
+            if said.and_then(Node::text) == Some("Pipeline") {
+                r.report("A pipeline is not used on a photo like this. Run it: pandorabox run", said.map_or(0, |v| v.at));
+                return;
+            }
             r.report(
                 "The second line is \"kind: Preset\", \"kind: Mask\" or \"kind: Geometry\".",
                 said.map_or(0, |v| v.at),
@@ -1044,11 +1060,7 @@ impl Preset {
                 _ => errors.push(Problem::plain(problem)),
             }
         }
-        // A fact of the wrong type counts as missing: photos often carry nonsense.
-        for (k, kind) in PHOTO {
-            let v = Val::read(&photo[k]).filter(|v| v.kind() == kind && !matches!(v, Val::Number(n) if !n.is_finite()));
-            facts.photo.push((k.into(), v));
-        }
+        facts.photo = photo_facts(photo).photo;
         let mut number = |a: &Amount, min: f64, max: f64| {
             let v = match &a.run {
                 Run::Is(v) => *v,
@@ -1161,6 +1173,18 @@ impl Preset {
             shape: None,
             errors,
         }
+    }
+}
+
+/// What a formula can know. A fact of the wrong type counts as missing: photos often carry nonsense.
+pub(crate) fn photo_facts(photo: &Json) -> Facts {
+    let one = |(k, kind): (&str, Type)| {
+        let v = Val::read(&photo[k]).filter(|v| v.kind() == kind && !matches!(v, Val::Number(n) if !n.is_finite()));
+        (k.to_string(), v)
+    };
+    Facts {
+        values: vec![],
+        photo: PHOTO.map(one).into(),
     }
 }
 

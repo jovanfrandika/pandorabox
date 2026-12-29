@@ -1,0 +1,27 @@
+# One photo, two finished pictures: a square one in colour and a large one in two tones.
+#   pandorabox run examples/two-versions.yaml photo.jpg -o finished
+apiVersion: pandora/v1
+kind: Pipeline
+metadata:
+  name: two-versions
+  description: A small square and a large picture in two tones, from one start.
+spec:
+  jobs:
+    base:
+      use:
+        - file: night-street.yaml
+          values: { mood: 60 }
+        - masks/darken-sky.yaml
+    clean:                      # only when the camera needed much light
+      from: base
+      when: = photo.iso > 3200
+      use: [clean-raw.yaml]
+    square:
+      from: clean
+      use: [square.yaml]
+    two-tone:
+      from: clean
+      use: [two-tone.yaml]
+  outputs:
+    phone: { from: square, quality: 85 }
+    print: { from: two-tone, format: png, bits: 16 }

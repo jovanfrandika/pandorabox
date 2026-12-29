@@ -1,7 +1,7 @@
 // Pictures written down as manifests. Every computer has to make the same ones,
 // to the last byte. `npm run made` writes them again, after a change on purpose.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +103,7 @@ export const MADE = {
   geometry: { photo: `${app}/phone.jpg`, files: ['BUSY', 'GEOMETRY', 'examples/masks/spotlight.yaml'], out: 'a.jpg' },
   healed: { photo: `${app}/phone.jpg`, files: ['BUSY', 'LENS'], out: 'a.jpg', spots: SPOTS },
   painted: { photo: `${app}/phone.jpg`, files: ['BUSY', 'GEOMETRY'], out: 'a.jpg', brushes: BRUSHES },
+  pipeline: { photo: `${app}/phone.jpg`, pipeline: 'examples/two-versions.yaml', output: 'print' },
   'old-process': { photo: `${app}/picture.png`, files: ['examples/night-street.yaml', 'examples/masks/darken-sky.yaml'], out: 'a.jpg', more: ['--quality', '80'] },
 };
 
@@ -111,9 +112,15 @@ if (process.argv.includes('--write')) {
   writeFileSync(made.BUSY, BUSY);
   writeFileSync(made.GEOMETRY, GEOMETRY);
   writeFileSync(made.LENS, LENS);
-  for (const [name, { photo, files, out, more = [], spots = '', brushes = '' }] of Object.entries(MADE)) {
+  for (const [name, { photo, files, out = '', more = [], spots = '', brushes = '', pipeline, output }] of Object.entries(MADE)) {
     const to = join(root, `test/made/${name}.yaml`), picture = join(own, out);
     rmSync(to, { force: true });
+    if (pipeline) {
+      const r = spawnSync(bin, ['run', pipeline, photo, '-o', own, '--photo', 'iso=6400', '--manifests'], { cwd: root, encoding: 'utf8' });
+      if (r.status) throw new Error(`${name}: ${r.stderr}`);
+      copyFileSync(join(own, `phone-${output}.yaml`), to);
+      continue;
+    }
     const r = spawnSync(bin, ['apply', photo, ...files.map((f) => made[f] ?? f), '-o', picture, ...more, '--manifest', to], { cwd: root, encoding: 'utf8' });
     if (r.status) throw new Error(`${name}: ${r.stderr}`);
     if (spots || brushes) {

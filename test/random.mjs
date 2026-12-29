@@ -12,7 +12,9 @@ export function random(SEED = Number(process.env.SEED ?? Date.now()) >>> 0) {
 
 const examples = new URL('../examples/', import.meta.url);
 const read = (p) => { try { return readFileSync(new URL(p, examples), 'utf8'); } catch { return null; } };
-export const files = readdirSync(examples, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => f.endsWith('.yaml'));
+const all = readdirSync(examples, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => f.endsWith('.yaml'));
+export const pipelines = all.map(read).filter((t) => t.includes('kind: Pipeline'));
+export const files = all.filter((f) => !pipelines.includes(read(f)));
 export const texts = Object.fromEntries(files.map((f) => [f, read(f)]));
 texts['lens.yaml'] = whole('lens:\n  distortion: = if(contains(photo.lens, "16mm"), 25, -100)\n  darkCorners: 30\n  purpleFringes: = 40 / 2\n  greenFringes: 100\nstraighten: 3\ncrop: { from: [5%, 0%], to: [90%, 100%] }\n', 'lens', 'Geometry');
 files.push('lens.yaml');
