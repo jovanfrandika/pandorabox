@@ -90,6 +90,15 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
   /** The jobs and outputs of a pipeline as plain data. load: as for `compile`. */
   const readPipeline = (text, { file = 'pipeline.yaml', load } = {}) => safely(() => withFiles({ ask: 'readPipeline', text: String(text), file }, load)[0], (e) => ({ pipeline: null, errors: [{ ...e, file }], skipped: [] }));
 
+  /**
+   * One job on the picture it starts from: { runs, look, masks, errors }, as from `apply`.
+   * photo: the facts of the photo, with the width and height of that picture. runs: false
+   * when the job is off for it.
+   */
+  const applyJob = (text, job, { file = 'pipeline.yaml', photo, load } = {}) => { const { runs = false, look, masks = null, errors } = safely(() => withFiles({ ask: 'applyJob', text: String(text), job, file, photo: plain(photo) }, load)[0], (e) => ({ look: null, errors: [e] })); return { runs, look, masks, errors }; };
+  /** The same text with one job changed, or null. changes: { from, off, use, values }, or one of { add: { from, file } }, { remove: true }, { output: name }, { removeOutput: name }. */
+  const updatePipeline = (text, job, changes, { file = 'pipeline.yaml', load } = {}) => safely(() => withFiles({ ask: 'updatePipeline', text: String(text), job, changes, file }, load)[0].text, () => null);
+
   function compileFormula(text, scope) {
     const question = { ask: 'formula', text, values: Object.fromEntries(scope.values), photo: Object.fromEntries(scope.photo) };
     const { message, at, type, maybe } = ask(question);
@@ -97,5 +106,5 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
     return { type, maybe, run: ({ values, photo }) => ask({ ...question, facts: { values: Object.fromEntries(values), photo: Object.fromEntries(photo) } }).value };
   }
 
-  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, writeManifest, readManifest, readPipeline, shapeValue, compileFormula };
+  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, writeManifest, readManifest, readPipeline, updatePipeline, applyJob, shapeValue, compileFormula };
 }

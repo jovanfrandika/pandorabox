@@ -16,6 +16,8 @@ pub struct Pipeline {
     pub description: String,
     pub jobs: Vec<Job>,
     pub outputs: Vec<Out>,
+    /// Whether the file has `outputs`.
+    pub(crate) said: bool,
 }
 #[derive(Debug, Clone)]
 pub struct Job {
@@ -23,6 +25,8 @@ pub struct Job {
     /// The number of the job it builds on. None: the photo.
     pub from: Option<usize>,
     pub files: Vec<Use>,
+    /// Switched off by hand, whatever `when` says.
+    pub off: bool,
     when: Option<Amount>,
     place: Place,
 }
@@ -66,7 +70,7 @@ impl Out {
 impl Job {
     /// Whether it does anything to this photo. photo: about the picture it starts from.
     pub fn runs(&self, photo: &Json) -> bool {
-        self.when.as_ref().is_none_or(|w| w.yes(&photo_facts(photo)))
+        !self.off && self.when.as_ref().is_none_or(|w| w.yes(&photo_facts(photo)))
     }
     /// Its files on the picture it starts from. Every mistake says where it is.
     pub fn apply(&self, photo: &Json, load: Load) -> Applied {
@@ -126,7 +130,7 @@ impl Pipeline {
     pub fn json(&self) -> Json {
         let job = |j: &Job| {
             json!({
-                "name": j.name, "from": j.from.map(|f| &self.jobs[f].name), "when": j.when.is_some(),
+                "name": j.name, "from": j.from.map(|f| &self.jobs[f].name), "off": j.off, "when": j.when.is_some(),
                 "use": j.files.iter().map(|f| json!({ "file": f.path, "values": f.values })).collect::<Json>(),
                 "at": { "line": j.place.line, "column": j.place.column },
             })
@@ -243,6 +247,7 @@ fn read(r: &mut Reader, file: &str, load: Load) -> Option<Pipeline> {
         description,
         jobs,
         outputs,
+        said: ends.is_some(),
     })
 }
 
@@ -258,7 +263,7 @@ fn from(r: &mut Reader, n: &Node, names: &[&str]) -> Option<usize> {
 }
 
 fn job(r: &mut Reader, n: &str, node: &Node, at: usize, names: &[&str], file: &str, load: Load) -> Job {
-    let e = r.entries(Some(node), Some(&["from", "when", "use"]), "A job");
+    let e = r.entries(Some(node), Some(&["from", "off", "when", "use"]), "A job");
     let place = r.src.place(at);
     let from = get(&e, "from").filter(|n| !n.is_null()).and_then(|n| from(r, n, names));
     let scope = formula::Scope {
@@ -266,6 +271,16 @@ fn job(r: &mut Reader, n: &str, node: &Node, at: usize, names: &[&str], file: &s
         photo: PHOTO.iter().map(|(k, t): &(&str, Type)| ((*k).into(), *t)).collect(),
     };
     let when = get(&e, "when").filter(|n| !n.is_null()).and_then(|n| r.test(n, &scope, "\"when\""));
+    let off = match get(&e, "off").filter(|n| !n.is_null()) {
+        Some(n) => match n.scalar() {
+            Some(formula::Val::YesNo(b)) => *b,
+            _ => {
+                r.report("\"off\" is true or false. For a formula there is \"when\".", n.at);
+                false
+            }
+        },
+        None => false,
+    };
     let list = get(&e, "use").and_then(Node::seq).unwrap_or(&[]);
     if list.is_empty() || list.len() > LIMITS.more_files {
         r.report(
@@ -278,6 +293,7 @@ fn job(r: &mut Reader, n: &str, node: &Node, at: usize, names: &[&str], file: &s
         name: n.into(),
         from,
         files,
+        off,
         when,
         place,
     }
