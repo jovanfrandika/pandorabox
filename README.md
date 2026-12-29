@@ -120,6 +120,7 @@ writeManifest(manifest);                 // { text, errors }: and back, for edit
 
 readPipeline(text, { file: 'two-versions.yaml', load }); // { pipeline: { jobs, outputs }, errors, skipped }
 updatePipeline(text, 'base', { off: true });            // or { from }, or { use: 0, values: { mood: 20 } }
+updatePipeline(text, 'new', { add: { from: 'base', file: 'square.yaml' } }); // a new job; also { remove: true }, { output: 'web' }, { removeOutput: 'web' }
 applyJob(text, 'base', { file: 'two-versions.yaml', photo, load }); // { runs, look, masks, errors }: what one job does to this photo
 ```
 

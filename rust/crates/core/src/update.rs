@@ -8,7 +8,7 @@ use crate::preset::{compile, Kind, Load, Part, Rendered};
 use crate::settings::{mask_settings, settings, shapes, CURVES};
 use crate::write::{quoted, shape_value};
 use crate::yaml::{plain, Kind as Y, Node, Source};
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
 
 fn points(v: &Json) -> String {
     let one = |p: &Json| {
@@ -236,11 +236,16 @@ fn scalar(v: &Json) -> Option<String> {
 /// A pipeline with one job changed, or None when the text or the change has mistakes.
 /// changes: { from: another job or null for the photo, off: yes or no, use: the number
 /// of a file, values: { name: value } for that file }.
+/// Or one of: { add: { from, file } } for a new job with this name, { remove: true },
+/// { output: name } for a new picture of this job, { removeOutput: name }.
 pub fn update_pipeline(text: &str, job: &str, changes: &Json, file: &str, load: Load) -> Option<String> {
     let read = |t: &str| Pipeline::read(t, file, load).ok();
     let start = read(text)?;
-    let at = start.jobs.iter().position(|j| j.name == job)?;
     let mut want = start.json();
+    if let Some(out) = structure(text, job, changes, &start, &mut want) {
+        return checked(out?, &start, want, read);
+    }
+    let at = start.jobs.iter().position(|j| j.name == job)?;
     let mut out = text.to_string();
     if let Some(from) = changes.get("from").filter(|f| **f != want["jobs"][at]["from"]) {
         out = put(
@@ -264,7 +269,11 @@ pub fn update_pipeline(text: &str, job: &str, changes: &Json, file: &str, load: 
             want["jobs"][at]["use"][n]["values"][k] = v.clone();
         }
     }
-    // Lines move, the rest has to be what was asked for.
+    checked(out, &start, want, read)
+}
+
+/// The text, when it says what was asked for. Only lines may move.
+fn checked(out: String, start: &Pipeline, mut want: Json, read: impl Fn(&str) -> Option<Pipeline>) -> Option<String> {
     let same = |v: &mut Json| {
         for j in v["jobs"].as_array_mut().into_iter().flatten() {
             j["at"] = Json::Null;
@@ -278,6 +287,98 @@ pub fn update_pipeline(text: &str, job: &str, changes: &Json, file: &str, load: 
         want["outputs"] = got["outputs"].clone();
     }
     (got == want).then_some(out)
+}
+
+/// The changes that make or take away a job or an output, or None when it is another change.
+/// `want` becomes what the new text has to say.
+fn structure(text: &str, job: &str, changes: &Json, start: &Pipeline, want: &mut Json) -> Option<Option<String>> {
+    if let Some(add) = changes.get("add") {
+        return Some(add_job(text, job, add, want));
+    }
+    if changes["remove"] == true {
+        return Some(remove_job(text, job, start, want));
+    }
+    if let Some(name) = changes.get("output") {
+        return Some(name.as_str().and_then(|name| add_output(text, job, name, start, want)));
+    }
+    changes.get("removeOutput").map(|name| {
+        let name = name.as_str()?;
+        let list = want["outputs"].as_array_mut()?;
+        let n = list.iter().position(|o| o["name"] == name && o["from"] == job)?;
+        list.remove(n);
+        cut(text, &["spec", "outputs", name])
+    })
+}
+fn add_job(text: &str, job: &str, add: &Json, want: &mut Json) -> Option<String> {
+    let (from, path) = (&add["from"], add["file"].as_str()?);
+    let jobs = want["jobs"].as_array_mut()?;
+    if to_name(job) != job || jobs.iter().any(|j| j["name"] == job) {
+        return None;
+    }
+    let first = if from.is_null() {
+        String::new()
+    } else {
+        format!("from: {}, ", scalar(from)?)
+    };
+    jobs.push(json!({ "name": job, "from": from, "off": false, "when": false, "use": [{ "file": path, "values": {} }], "at": null }));
+    put(text, &["spec", "jobs", job], &format!("{{ {first}use: [{}] }}", scalar(&add["file"])?))
+}
+/// What followed the job follows the one before it. An output of the photo itself cannot be.
+fn remove_job(text: &str, job: &str, start: &Pipeline, want: &mut Json) -> Option<String> {
+    let jobs = want["jobs"].as_array_mut()?;
+    let n = jobs.iter().position(|j| j["name"] == job)?;
+    let before = jobs.remove(n)["from"].clone();
+    let to = if before.is_null() { "null".into() } else { scalar(&before)? };
+    let mut out = cut(text, &["spec", "jobs", job])?;
+    for j in jobs.iter_mut().filter(|j| j["from"] == job) {
+        out = put(&out, &["spec", "jobs", j["name"].as_str()?, "from"], &to)?;
+        j["from"] = before.clone();
+    }
+    if start.said {
+        let outputs = want["outputs"].as_array_mut()?;
+        for o in outputs.iter_mut().filter(|o| o["from"] == job) {
+            let name = o["name"].as_str()?;
+            out = if before.is_null() {
+                cut(&out, &["spec", "outputs", name])?
+            } else {
+                put(&out, &["spec", "outputs", name, "from"], &to)?
+            };
+            o["from"] = before.clone();
+        }
+        outputs.retain(|o| !o["from"].is_null());
+    }
+    Some(out)
+}
+fn add_output(text: &str, job: &str, name: &str, start: &Pipeline, want: &mut Json) -> Option<String> {
+    let outputs = want["outputs"].as_array_mut()?;
+    if !start.said || to_name(name) != name || outputs.iter().any(|o| o["name"] == name) {
+        return None;
+    }
+    outputs.push(json!({ "name": name, "from": job, "format": "jpeg", "quality": 90, "colours": null, "bits": 8, "keep": "nothing", "longSide": 0 }));
+    put(text, &["spec", "outputs", name], &format!("{{ from: {job} }}"))
+}
+/// The text without the pair at this path: whole lines, or what is between commas.
+fn cut(text: &str, path: &[&str]) -> Option<String> {
+    let mut errors = vec![];
+    let src = Source::open(text, "", &mut errors);
+    let t = Text(&src.chars);
+    let mut map = src.root.as_ref()?;
+    let (last, before) = path.split_last()?;
+    for name in before {
+        map = map.map()?.iter().find(|(k, _)| k.text() == Some(name)).map(|(_, v)| v)?;
+    }
+    let items = map.map()?;
+    let n = items.iter().position(|(k, _)| k.text() == Some(last))?;
+    let (key, v) = &items[n];
+    if map.flow {
+        return Some(match items.get(n + 1) {
+            Some((next, _)) => t.splice(key.at, next.at, ""),
+            None => t.splice(if n > 0 { t.end_of(&items[n - 1].0, &items[n - 1].1) } else { key.at }, t.end_of(key, v), ""),
+        });
+    }
+    let from = src.chars[..key.at].iter().rposition(|c| *c == '\n').map_or(0, |p| p + 1);
+    let to = t.find('\n', t.end_of(key, v)).map_or(src.chars.len(), |p| p + 1);
+    Some(t.splice(from, to, ""))
 }
 fn put_value(text: &str, job: &str, n: usize, k: &str, value: &str) -> Option<String> {
     let mut errors = vec![];

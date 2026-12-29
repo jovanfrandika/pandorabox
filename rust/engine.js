@@ -96,7 +96,7 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
    * when the job is off for it.
    */
   const applyJob = (text, job, { file = 'pipeline.yaml', photo, load } = {}) => { const { runs = false, look, masks = null, errors } = safely(() => withFiles({ ask: 'applyJob', text: String(text), job, file, photo: plain(photo) }, load)[0], (e) => ({ look: null, errors: [e] })); return { runs, look, masks, errors }; };
-  /** The same text with one job changed, or null. changes: { from, off, use, values }. */
+  /** The same text with one job changed, or null. changes: { from, off, use, values }, or one of { add: { from, file } }, { remove: true }, { output: name }, { removeOutput: name }. */
   const updatePipeline = (text, job, changes, { file = 'pipeline.yaml', load } = {}) => safely(() => withFiles({ ask: 'updatePipeline', text: String(text), job, changes, file }, load)[0].text, () => null);
 
   function compileFormula(text, scope) {

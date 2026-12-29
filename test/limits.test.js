@@ -60,6 +60,10 @@ test('the engine starts again after it stopped', () => {
   assert.equal(engine.update(good, { contrast: 6 }), null);
   assert.equal(engine.rename(good, 'b'), null);
   assert.deepEqual([preset.render().look, preset.render().errors.length], [null, 1]);
+  const m = engine.readManifest(good), w = engine.writeManifest({}), p = engine.readPipeline(good), j = engine.applyJob(good, 'a');
+  assert.deepEqual([m.manifest, m.errors.length, w.text, w.errors.length, p.pipeline, p.errors.length, p.skipped], [null, 1, null, 1, null, 1, []]);
+  assert.deepEqual([j.runs, j.look, j.masks, j.errors.length], [false, null, null, 1]);
+  assert.equal(engine.updatePipeline(good, 'a', { off: true }), null);
   stop = false;
   assert.equal(engine.update(good, { contrast: 6 }), good.replace('5', '6'));
   assert.ok(started > 1);

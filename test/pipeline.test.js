@@ -140,3 +140,22 @@ test('one job on the picture it starts from', () => {
   assert.match(run('c').errors[0].message, /no such job/);
   assert.equal(applyJob('nonsense', 'a').look, null);
 });
+
+test('jobs and outputs come and go in the text', () => {
+  const text = pipe('jobs:\n  base: # my film\n    use:\n      - film.yaml\n  mid:\n    from: base\n    use: [mono.yaml] # grey\n\n  # the last\n  end: { from: mid, use: [half.yaml] }\noutputs:\n  web: { from: end }\n  big: { from: mid, format: png }\n');
+  const set = (job, changes, t = text) => updatePipeline(t, job, changes, { load });
+  assert.equal(set('new', { add: { from: 'base', file: 'old.yaml' } }), text.replace('  outputs:', '    new: { from: base, use: [old.yaml] }\n  outputs:'));
+  assert.equal(set('new', { add: { from: null, file: 'old.yaml' } }), text.replace('  outputs:', '    new: { use: [old.yaml] }\n  outputs:'));
+  assert.equal(set('mid', { remove: true }), text.replace(/    mid:\n.*\n.*grey\n/, '').replaceAll('from: mid', 'from: base'));
+  assert.equal(set('end', { remove: true }), text.replace(/    end: .*\n/, '').replace('from: end', 'from: mid'));
+  assert.equal(set('base', { remove: true }), text.replace(/    base: .*\n.*\n.*\n/, '').replace('from: base', 'from: null'));
+  assert.equal(set('base', { output: 'film' }), text.trimEnd() + '\n    film: { from: base }\n');
+  assert.equal(set('mid', { removeOutput: 'big' }), text.replace(/    big: .*\n/, ''));
+  // In brackets, and without outputs.
+  const flow = pipe('jobs: { a: { use: [film.yaml] }, b: { from: a, use: [mono.yaml] }, c: { from: b, use: [old.yaml] } }\n');
+  assert.equal(set('b', { remove: true }, flow), flow.replace('b: { from: a, use: [mono.yaml] }, ', '').replace('from: b', 'from: a'));
+  assert.equal(set('c', { remove: true }, flow), flow.replace(', c: { from: b, use: [old.yaml] }', ''));
+  // Refused.
+  for (const [job, changes, t] of [['base', { add: { from: null, file: 'old.yaml' } }], ['New Job', { add: { from: null, file: 'old.yaml' } }], ['x', { add: { from: 'none', file: 'old.yaml' } }], ['x', { add: { from: null, file: 'none.yaml' } }], ['none', { remove: true }], ['none', { output: 'x' }], ['mid', { output: 'web' }], ['end', { removeOutput: 'big' }], ['a', { output: 'x' }, flow],
+    ['a', { remove: true }, pipe('jobs:\n  a: { use: [film.yaml] }\n')], ['a', { remove: true }, pipe('jobs:\n  a: { use: [film.yaml] }\n  b: { use: [old.yaml] }\noutputs:\n  x: { from: a }\n')]]) assert.equal(set(job, changes, t), null, JSON.stringify([job, changes]));
+});
