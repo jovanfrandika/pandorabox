@@ -292,7 +292,7 @@ fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &
     let masks = look["masks"].as_array().into_iter().flatten().filter_map(|m| {
         Some((
             m["name"].as_str()?.to_string(),
-            engine::Shape::read(&m["shape"])?,
+            engine::manifest::Area::Drawn(engine::Shape::read(&m["shape"])?),
             m["look"].as_object()?.clone(),
         ))
     });

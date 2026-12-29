@@ -122,12 +122,12 @@ pub fn output(path: &str, s: &Settings, made: &Made) -> Output {
 /// reproduce <manifest> <photo> [-o <new photo>]: 0 only when it is the same
 /// picture, or when the manifest does not say what came out.
 pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&str>) -> Result<(), Stop> {
-    let small = fs::metadata(manifest).is_ok_and(|m| m.is_file() && m.len() <= LIMITS.file_size as u64 * 4);
+    let small = fs::metadata(manifest).is_ok_and(|m| m.is_file() && m.len() <= LIMITS.manifest_size as u64);
     let text = fs::read_to_string(manifest).ok().filter(|_| small);
     let text = text.ok_or_else(|| {
         Usage(format!(
             "Cannot read {manifest}. It must be a text file of at most {} KB.",
-            LIMITS.file_size / 1024
+            LIMITS.manifest_size / 1024
         ))
     })?;
     let mut m = Manifest::read(&text, &file_name(manifest)).map_err(|e| {

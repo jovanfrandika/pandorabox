@@ -1,8 +1,9 @@
 //! `kind: Edit`: everything needed to make one finished picture again, and what it
 //! has to look like. Only finished numbers, no formulas and no other files.
+use crate::formula::Val;
 use crate::geometry;
 use crate::js;
-use crate::preset::{finished, get, share, Kind, Part, Problem, Reader, Shape, API_VERSION};
+use crate::preset::{digits, finished, get, share, Kind, Part, Problem, Reader, Shape, API_VERSION};
 use crate::settings::{mask_settings, settings, shapes};
 use crate::write::{body, head, quoted};
 use crate::yaml::{Node, Source};
@@ -25,7 +26,7 @@ pub struct Manifest {
     pub heal: Vec<Spot>,
     pub geometry: Map<String, Json>,
     pub look: Map<String, Json>,
-    pub masks: Vec<(String, Shape, Map<String, Json>)>,
+    pub masks: Vec<(String, Area, Map<String, Json>)>,
     pub output: Output,
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -53,6 +54,63 @@ pub struct Spot {
     pub from: [f64; 2],
     /// Only copied, without fitting it to what is around the spot.
     pub clone: bool,
+}
+/// Where a mask is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Area {
+    Drawn(Shape),
+    Painted { strokes: Vec<Stroke>, invert: bool },
+}
+/// Painted, or taken away again. size: the radius in % of the photo's longer side.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stroke {
+    pub size: f64,
+    pub soft: f64,
+    pub erase: bool,
+    /// In % of its width and height.
+    pub path: Vec<[f64; 2]>,
+}
+impl Area {
+    pub fn json(&self) -> Json {
+        match self {
+            Area::Drawn(s) => s.json(),
+            Area::Painted { strokes, invert } => {
+                let one = |s: &Stroke| json!({ "size": s.size, "soft": s.soft, "erase": s.erase, "path": s.path.as_flattened() });
+                json!({ "type": "brush", "strokes": strokes.iter().map(one).collect::<Json>(), "invert": invert })
+            }
+        }
+    }
+    fn write(&self, o: &mut String) {
+        let invert = match self {
+            Area::Drawn(shape) => {
+                let _ = writeln!(o, "      {}:", shape.kind);
+                for p in shapes(shape.kind) {
+                    let (n, unit) = (js::number, if p.percent { "%" } else { "" });
+                    match shape.part(p.name) {
+                        Some(Part::One(v)) => _ = writeln!(o, "        {}: {}{unit}", p.name, n(v)),
+                        Some(Part::Pair([a, b])) => _ = writeln!(o, "        {}: [{}{unit}, {}{unit}]", p.name, n(a), n(b)),
+                        None => {}
+                    }
+                }
+                shape.invert
+            }
+            Area::Painted { strokes, invert } => {
+                *o += if strokes.is_empty() { "      brush: []\n" } else { "      brush:\n" };
+                for s in strokes {
+                    let path: Vec<String> = s.path.iter().map(|[x, y]| format!("{x},{y}")).collect();
+                    let _ = writeln!(o, "        - size: {}%\n          soft: {}", s.size, s.soft);
+                    if s.erase {
+                        *o += "          erase: true\n";
+                    }
+                    let _ = writeln!(o, "          path: \"{}\"", path.join(" "));
+                }
+                *invert
+            }
+        };
+        if invert {
+            *o += "      invert: true\n";
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Output {
@@ -165,19 +223,9 @@ impl Manifest {
         if !self.masks.is_empty() {
             o += "  masks:\n";
         }
-        for (name, shape, look) in &self.masks {
-            let _ = writeln!(o, "    - name: {}\n      {}:", quoted(name), shape.kind);
-            for p in shapes(shape.kind) {
-                let (n, unit) = (js::number, if p.percent { "%" } else { "" });
-                match shape.part(p.name) {
-                    Some(Part::One(v)) => _ = writeln!(o, "        {}: {}{unit}", p.name, n(v)),
-                    Some(Part::Pair([a, b])) => _ = writeln!(o, "        {}: [{}{unit}, {}{unit}]", p.name, n(a), n(b)),
-                    None => {}
-                }
-            }
-            if shape.invert {
-                o += "      invert: true\n";
-            }
+        for (name, area, look) in &self.masks {
+            let _ = writeln!(o, "    - name: {}", quoted(name));
+            area.write(&mut o);
             let look = body(mask_settings(self.process), look, 4, false);
             o += &if look.is_empty() {
                 "      look: {}\n".to_string()
@@ -206,7 +254,7 @@ impl Manifest {
 
     pub fn read(text: &str, file: &str) -> Result<Manifest, Vec<Problem>> {
         let mut errors = vec![];
-        let src = Source::open(text.strip_prefix('\u{feff}').unwrap_or(text), file, &mut errors);
+        let src = Source::open_big(text.strip_prefix('\u{feff}').unwrap_or(text), file, LIMITS.manifest_size, &mut errors);
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -292,6 +340,56 @@ fn spots(r: &mut Reader, list: Option<&Node>, process: u8) -> Vec<Spot> {
     out
 }
 
+fn strokes(r: &mut Reader, list: &Node, process: u8) -> Vec<Stroke> {
+    let Some(all) = list.seq().filter(|l| l.len() <= LIMITS.strokes) else {
+        r.report(format!("\"brush\" is a list of at most {} strokes.", LIMITS.strokes), list.at);
+        return vec![];
+    };
+    if process < 2 {
+        r.report("\"brush\" needs \"process: 2\".", list.at);
+    }
+    let mut out = vec![];
+    for n in all {
+        let s = r.entries(Some(n), Some(&["size", "soft", "erase", "path"]), "A stroke");
+        let at = |k: &str| get(&s, k).unwrap_or(n).at;
+        let size = get(&s, "size").and_then(Node::text).and_then(share).filter(|v| (0.01..=100.0).contains(v));
+        if size.is_none() {
+            r.report("\"size\" is a radius from 0.01% to 100%.", at("size"));
+        }
+        let soft = get(&s, "soft").and_then(Node::number).filter(|v| (0.0..=100.0).contains(v));
+        if soft.is_none() {
+            r.report("\"soft\" is a number from 0 to 100.", at("soft"));
+        }
+        let erase = match get(&s, "erase").map(Node::scalar) {
+            None => false,
+            Some(Some(Val::YesNo(b))) => *b,
+            _ => {
+                r.report("\"erase\" is true or false.", at("erase"));
+                false
+            }
+        };
+        let point = |t: &str| {
+            let (x, y) = t.split_once(',')?;
+            let near = |t| digits(t).filter(|v: &f64| v.abs() <= 10_000.0);
+            Some([near(x)?, near(y)?])
+        };
+        let path = get(&s, "path").and_then(Node::text);
+        let path = path.and_then(|t| t.split_ascii_whitespace().take(LIMITS.stroke_points + 1).map(point).collect::<Option<Vec<_>>>());
+        let Some(path) = path.filter(|p| (1..=LIMITS.stroke_points).contains(&p.len())) else {
+            let most = LIMITS.stroke_points;
+            r.report(
+                format!("\"path\" has 1 to {most} points in % of the photo, across and down, like \"50,12.5 51,13\"."),
+                at("path"),
+            );
+            continue;
+        };
+        if let (Some(size), Some(soft)) = (size, soft) {
+            out.push(Stroke { size, soft, erase, path });
+        }
+    }
+    out
+}
+
 fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     let top = r.entries(root, Some(&["apiVersion", "kind", "metadata", "spec"]), "A manifest");
     if get(&top, "apiVersion").and_then(Node::text) != Some(API_VERSION) || get(&top, "kind").and_then(Node::text) != Some("Edit") {
@@ -337,10 +435,23 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     let look = finished(r, &spec, Kind::Preset, process);
     let mut masks = vec![];
     for n in get(&spec, "masks").and_then(Node::seq).unwrap_or(&[]) {
-        let m = r.entries(Some(n), Some(&["name", "linear", "radial", "invert", "look"]), "A mask");
+        let m = r.entries(Some(n), Some(&["name", "linear", "radial", "brush", "invert", "look"]), "A mask");
         let name = r.text(get(&m, "name"), "The name", 200);
-        if let Some((shape, look)) = finished(r, &m, Kind::Mask, process).and_then(|f| Some((f.shape?, f.look?))) {
-            masks.push((name, shape, look));
+        let painted = get(&m, "brush").map(|b| strokes(r, b, process));
+        let shapes = ["linear", "radial"].iter().find_map(|s| get(&m, s));
+        if let Some(shape) = shapes.filter(|_| painted.is_some()) {
+            r.report("A mask has one shape: \"linear\", \"radial\" or \"brush\".", shape.at);
+        }
+        let Some(done) = finished(r, &m, Kind::Mask, process) else { continue };
+        let area = match painted {
+            Some(strokes) => Some(Area::Painted {
+                strokes,
+                invert: matches!(get(&m, "invert").and_then(Node::scalar), Some(Val::YesNo(true))),
+            }),
+            None => done.shape.map(Area::Drawn),
+        };
+        if let (Some(area), Some(look)) = (area, done.look) {
+            masks.push((name, area, look));
         }
     }
     let most = if process > 1 { LIMITS.more_masks } else { LIMITS.masks };

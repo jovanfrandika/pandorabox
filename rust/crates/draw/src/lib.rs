@@ -1,4 +1,5 @@
 //! Draws a finished look on a photo: the shader of the app, pixel by pixel.
+mod brush;
 mod draw;
 mod frame;
 mod heal;
@@ -8,6 +9,7 @@ mod maps;
 mod maps2;
 mod process2;
 
+pub use brush::Painted;
 pub use draw::draw;
 pub use frame::Frame;
 pub use heal::heal;

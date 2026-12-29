@@ -344,6 +344,33 @@ spec:
 - Healing comes before everything else, one spot after the other: a spot can copy
   from one that is healed already.
 
+### Painted masks
+
+A mask painted with a brush follows what is on one photo, so it is only in a
+manifest too, beside the `linear` and `radial` ones:
+
+```
+spec:
+  masks:
+    - name: "Face"
+      brush:
+        - size: 8%          # the radius, 0.01% to 100% of the longer side
+          soft: 50          # 0 is a hard edge, 100 is all soft
+          path: "20,30 40.5,35 42,36"
+        - size: 2.5%
+          soft: 0
+          erase: true       # takes away what the strokes before it painted
+          path: "35,33"
+      invert: true
+      look:
+        exposure: 30
+```
+
+- A path is a list of points: across and down, in % of the width and height of the
+  whole photo, before it is cropped or turned. One point alone is a dot.
+- A mask has up to 500 strokes, and a stroke up to 2000 points. A manifest can be 8 MB.
+  More very big strokes than anyone paints by hand are refused.
+
 ### A manifest without a result
 
 Another program can write a manifest before the picture is made: leave out both

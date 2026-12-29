@@ -2,9 +2,15 @@
 use pandora_core::Manifest;
 
 const HEALED: &str = include_str!("../../../../test/made/healed.yaml");
+const PAINTED: &str = include_str!("../../../../test/made/painted.yaml");
 
 #[test]
 fn damaged_manifests_do_no_harm() {
+    damage(HEALED, "  heal:", "  look:");
+    damage(PAINTED, "  masks:", "  output:");
+}
+
+fn damage(whole: &str, from: &str, to: &str) {
     const BITS: [&str; 22] = [
         "%", "-", "9", "0", ".", "[", "]", ",", ": ", "\n", "  ", "- ", "=", "1e999", "null", "é", "heal", "clone", "101%", "-400%", "{", "#",
     ];
@@ -13,11 +19,12 @@ fn damaged_manifests_do_no_harm() {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (seed >> 33) as usize % n
     };
-    // Mostly in the spots, which are what this file is about.
-    let (from, to) = (HEALED.find("  heal:").unwrap(), HEALED.find("  look:").unwrap());
+    // Mostly in the part between these two.
+    let from = whole.find(from).unwrap();
+    let to = from + whole[from..].find(to).unwrap();
     let mut fine = 0;
-    for _ in 0..20_000 {
-        let mut text: Vec<char> = HEALED.chars().collect();
+    for _ in 0..10_000 {
+        let mut text: Vec<char> = whole.chars().collect();
         let gentle = pick(2) == 0;
         for _ in 0..=pick(2) {
             let at = if pick(4) == 0 { pick(text.len()) } else { from + pick(to - from) };
@@ -42,10 +49,11 @@ fn damaged_manifests_do_no_harm() {
                 }
                 let again = Manifest::read(&m.write(), "a.yaml").unwrap();
                 assert_eq!(again.heal, m.heal);
+                assert!(again.same_look(&m), "{text}");
                 assert_eq!(again.geometry, m.geometry);
                 assert_eq!(again.output, m.output);
             }
         }
     }
-    assert!(fine > 1000, "{fine} is too few to mean anything");
+    assert!(fine > 500, "{fine} is too few to mean anything");
 }

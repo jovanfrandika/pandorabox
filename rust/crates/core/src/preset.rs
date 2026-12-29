@@ -25,6 +25,11 @@ pub struct Limits {
     pub points: usize,
     /// Healed spots in a manifest.
     pub spots: usize,
+    /// Of one brush in a manifest, and the points of one of them.
+    pub strokes: usize,
+    pub stroke_points: usize,
+    /// A manifest with brushes is long.
+    pub manifest_size: usize,
     pub gap: f64,
     /// More mistakes than this are not looked for.
     pub errors: usize,
@@ -42,6 +47,9 @@ pub const LIMITS: Limits = Limits {
     text: 200,
     points: 16,
     spots: 100,
+    strokes: 500,
+    stroke_points: 2000,
+    manifest_size: 8 * 1024 * 1024,
     gap: 0.01,
     errors: 50,
 };
@@ -314,7 +322,10 @@ pub fn resolve_path(from: &str, to: &str) -> Option<String> {
 
 /// 12.5% -> 12.5
 pub(crate) fn share(t: &str) -> Option<f64> {
-    let t = t.strip_suffix('%')?;
+    digits(t.strip_suffix('%')?)
+}
+/// A number with nothing but digits, one point and a minus.
+pub(crate) fn digits(t: &str) -> Option<f64> {
     let d = t.strip_prefix('-').unwrap_or(t);
     let (w, f) = d.split_once('.').unwrap_or((d, "0"));
     let ok = [w, f].iter().all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()));
@@ -942,10 +953,11 @@ pub(crate) fn finished(r: &mut Reader, spec: &[Entry], kind: Kind, process: u8) 
     }
     if kind == Kind::Mask {
         r.area(spec, &scope, &mut p.shape);
-        let whole = p
-            .shape
-            .kind
-            .is_some_and(|k| shapes(k).iter().all(|s| s.default.is_some() || p.shape.parts.get(s.name).is_some()));
+        // A brush is only in a manifest, which reads its strokes itself.
+        let whole = get(spec, "brush").is_some()
+            || p.shape
+                .kind
+                .is_some_and(|k| shapes(k).iter().all(|s| s.default.is_some() || p.shape.parts.get(s.name).is_some()));
         if !whole {
             r.report("A mask needs a whole shape: \"linear\" or \"radial\".", spec.first().map_or(0, |e| e.2));
         }
