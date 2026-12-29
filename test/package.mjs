@@ -11,7 +11,7 @@ const sh = (command, cwd = dir) => execSync(command, { cwd, encoding: 'utf8', st
 try {
   const [{ filename, files }] = JSON.parse(sh(`npm pack --json --pack-destination "${dir}"`, new URL('..', import.meta.url)));
   const names = files.map((f) => f.path);
-  assert.ok(names.every((n) => /^(docs|examples)\/|^(LICENSE|README\.md|package\.json|rust\/(engine\.js|index\.js|pandora\.wasm))$/.test(n)), `unexpected files: ${names}`);
+  assert.ok(names.every((n) => /^(docs|examples)\/|^(LICENSE|NOTICE|README\.md|package\.json|rust\/(engine\.js|index\.js|pandora\.wasm))$/.test(n)), `unexpected files: ${names}`);
   assert.ok(names.includes('rust/pandora.wasm'), 'build it first: npm run rust:wasm');
   writeFileSync(join(dir, 'package.json'), '{ "type": "module", "private": true }');
   sh(`npm install --ignore-scripts --no-audit --no-fund ./${filename}`);
