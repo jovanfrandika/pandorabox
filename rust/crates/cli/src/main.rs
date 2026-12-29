@@ -32,6 +32,7 @@ fn usage() -> String {
 For apply and render:
   --set name=value                 Change a value
   --photo name=value               Say something about the photo
+  --long-side <pixels>             Make it smaller: its longer side. Needs process 2
   --process <1|2>                  How the photo is drawn. A file can say it too
 
 For apply:
@@ -100,6 +101,7 @@ struct Args {
     process: Option<String>,
     colours: Option<String>,
     bits: Option<String>,
+    long_side: Option<String>,
     manifest: Option<String>,
 }
 
@@ -119,6 +121,7 @@ fn read_args(command: &str, list: &[String]) -> Res<Args> {
             "--process" if render => a.process = Some(next()?),
             "--colours" if apply => a.colours = Some(next()?),
             "--bits" if apply => a.bits = Some(next()?),
+            "--long-side" if render => a.long_side = Some(next()?),
             "--manifest" if apply => a.manifest = Some(next()?),
             "--" => a.names.extend(i.by_ref().cloned()),
             _ if arg.starts_with('-') && arg.len() > 1 => return Err(Usage(format!("Unknown option {arg}"))),
@@ -183,6 +186,16 @@ fn finish(files: &[File], a: &Args, known: &Json) -> Res<Json> {
         None | Some("1") => {}
         Some("2") => _ = look.insert("process".into(), json!(2)),
         Some(p) => return Err(Usage(format!("--process is 1 or 2, not {p}"))),
+    }
+    if let Some(n) = &a.long_side {
+        let n = n.parse::<u16>().ok().filter(|n| *n > 0);
+        let n = n.ok_or(Usage("--long-side is a number of pixels, from 1 to 65535".into()))?;
+        if look.get("process") != Some(&json!(2)) {
+            return Err(Usage("--long-side needs \"process: 2\" in a file, or --process 2".into()));
+        }
+        let mut geometry = look.get("geometry").and_then(Json::as_object).cloned().unwrap_or_default();
+        geometry.insert("longSide".into(), n.into());
+        look.insert("geometry".into(), geometry.into());
     }
     if !r.masks.is_empty() {
         look.insert(
@@ -290,8 +303,8 @@ fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &
         photo: PhotoFile {
             file: name,
             sha256: sha256(bytes),
-            width: made.w as u32,
-            height: made.h as u32,
+            width: made.from.0 as u32,
+            height: made.from.1 as u32,
             facts: Manifest::facts_from(facts),
         },
         files: files
@@ -302,6 +315,7 @@ fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &
             })
             .collect(),
         masks: masks.collect(),
+        geometry: Manifest::geometry_of(&look),
         look: look.as_object().cloned().unwrap_or_default(),
         output,
     };

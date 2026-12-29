@@ -32,6 +32,35 @@ impl Deep {
         let (w, h, px) = &self.levels[0];
         rgb(px[y.clamp(0, *h as isize - 1) as usize * w + x.clamp(0, *w as isize - 1) as usize])
     }
+    /// Between the pixels, from the 16 around it: sharper than from 4. It stays
+    /// between the nearest four, so edges get no halos.
+    pub(crate) fn between(px: &[[u16; 4]], w: usize, h: usize, x: f64, y: f64) -> [f32; 4] {
+        let (x, y) = (x - 0.5, y - 0.5);
+        let (ix, iy) = (x.floor(), y.floor());
+        let share = |t: f32| {
+            let (a, b) = (t * t, t * t * t);
+            [-0.5 * b + a - 0.5 * t, 1.5 * b - 2.5 * a + 1.0, -1.5 * b + 2.0 * a + 0.5 * t, 0.5 * b - 0.5 * a]
+        };
+        let (kx, ky) = (share((x - ix) as f32), share((y - iy) as f32));
+        let (mut sum, mut lo, mut hi) = ([0f32; 4], [f32::MAX; 4], [0f32; 4]);
+        for (j, ky) in ky.iter().enumerate() {
+            let row = (iy as isize + j as isize - 1).clamp(0, h as isize - 1) as usize * w;
+            for (i, kx) in kx.iter().enumerate() {
+                let p = px[row + (ix as isize + i as isize - 1).clamp(0, w as isize - 1) as usize];
+                for c in 0..4 {
+                    let v = f32::from(p[c]) / 65535.0;
+                    sum[c] += v * kx * ky;
+                    if (1..3).contains(&i) && (1..3).contains(&j) {
+                        (lo[c], hi[c]) = (lo[c].min(v), hi[c].max(v));
+                    }
+                }
+            }
+        }
+        [0, 1, 2, 3].map(|c| sum[c].clamp(lo[c], hi[c]))
+    }
+    pub(crate) fn pixels(&self) -> &[[u16; 4]] {
+        &self.levels[0].2
+    }
     /// Bilinear, half the size; u and v in 0..1.
     pub fn half(&self, u: f32, v: f32) -> V3 {
         let (w, h, px) = &self.levels[1.min(self.levels.len() - 1)];

@@ -3,6 +3,7 @@
 //!
 //!   the file -> noise, sharpness -> light -> surroundings, haze -> white balance,
 //!   exposure, highlights, shadows, vignette -> tone -> colour -> grain -> the file
+use crate::frame::{shrink, Frame};
 use crate::look::Shape;
 use crate::look2::{Curves, Look2, Mask2, Settings};
 use crate::maps::lerp;
@@ -38,6 +39,8 @@ struct Draw<'a> {
     look: &'a Look2,
     around: Option<Around>,
     side: [f32; 2],
+    /// Of the picture, in pixels.
+    size: (f32, f32),
     /// Brightness weights of the photo's own colours, and the way out of them.
     luma: V3,
     from: M3,
@@ -231,10 +234,9 @@ impl Draw<'_> {
         c.map(|v| (v + to - l).max(0.0))
     }
 
-    fn pixel(&self, x: usize, y: usize) -> V3 {
-        let (look, p) = (self.look, self.photo);
-        let uv = [(x as f32 + 0.5) / p.w as f32, (y as f32 + 0.5) / p.h as f32];
-        let (ix, iy) = (x as isize, y as isize);
+    /// The settings at a place of the photo, with what the masks add there.
+    fn settings(&self, uv: [f32; 2]) -> (Settings, Vec<(&Curves, f32)>) {
+        let look = self.look;
         let mut own = look.main.clone();
         let mut curves: Vec<(&Curves, f32)> = look.curves.iter().map(|c| (c, 1.0)).collect();
         for m in &look.masks {
@@ -247,16 +249,30 @@ impl Draw<'_> {
         if !look.masks.is_empty() {
             own.limit();
         }
-        let a = &own;
+        (own, curves)
+    }
 
-        // Detail, in the file's own numbers: there noise is about as strong everywhere.
-        let mut c = p.at(ix, iy);
+    /// Detail, in the file's own numbers: there noise is about as strong everywhere.
+    fn detail(&self, ix: isize, iy: isize, uv: [f32; 2], a: &Settings) -> V3 {
+        let mut c = self.photo.at(ix, iy);
         if a.noise > 0.0 || a.noise_colour > 0.0 {
             c = self.denoise(ix, iy, uv, c, a.noise, a.noise_colour);
         }
         if a.sharpen > 0.0 {
             c = self.sharpen(ix, iy, c, a.sharpen, a.noise);
         }
+        c
+    }
+
+    /// The middle of a pixel of the photo, 0..1.
+    fn middle(&self, x: isize, y: isize) -> [f32; 2] {
+        [(x as f32 + 0.5) / self.photo.w as f32, (y as f32 + 0.5) / self.photo.h as f32]
+    }
+
+    /// uv: the place in the photo, for the masks and what is around it. at: the
+    /// place in the picture, for what belongs to that: the vignette and the grain.
+    fn finish(&self, c: V3, uv: [f32; 2], at: [f32; 2], a: &Settings, curves: &[(&Curves, f32)]) -> V3 {
+        let look = self.look;
         let mut c = times(&self.from, c.map(|v| decode(v.max(0.0))));
 
         // Light. A colour can be a little below 0 here, see Tone::colour.
@@ -283,8 +299,9 @@ impl Draw<'_> {
             ev += light_and_shade(base + gain, gain.max(0.0), a.highlights, a.shadows);
         }
         if look.vignette != 0.0 {
-            let long = p.w.max(p.h) as f32;
-            let q = [(uv[0] - 0.5) * (p.w as f32 / long) * 2.0, (uv[1] - 0.5) * (p.h as f32 / long) * 2.0];
+            let (w, h) = self.size;
+            let long = w.max(h);
+            let q = [(at[0] - 0.5) * (w / long) * 2.0, (at[1] - 0.5) * (h / long) * 2.0];
             let m = smoothstep(0.25, 1.35, (q[0] * q[0] + q[1] * q[1]).sqrt());
             ev -= look.vignette * m * if look.vignette > 0.0 { 3.0 } else { 2.0 };
         }
@@ -304,14 +321,14 @@ impl Draw<'_> {
             contrast: a.contrast,
             brightness: a.brightness,
             fade: a.fade,
-            curves: &curves,
+            curves,
         };
         c = tone.colour(c);
         // The red, green and blue that people know, sRGB's: in the wide ones, more
         // green would also take red away. What is outside them stays outside.
         if curves.iter().any(|(own, _)| own.each.is_some()) {
             c = times(&self.to_srgb, c);
-            for (own, k) in &curves {
+            for (own, k) in curves {
                 if let Some(t) = &own.each {
                     c = [0, 1, 2].map(|i| {
                         let g = encode(c[i].clamp(0.0, 1.0));
@@ -322,7 +339,7 @@ impl Draw<'_> {
             c = times(&self.from_srgb, c);
         }
         if a.recolours() {
-            c = self.colour(c, a, uv);
+            c = self.colour(c, a, at);
         }
         self.fit(c)
     }
@@ -364,7 +381,7 @@ impl Draw<'_> {
             }
         }
         if look.grain > 0.0 {
-            let (w, h) = (self.photo.w as f32, self.photo.h as f32);
+            let (w, h) = self.size;
             let at = [uv[0] * w / w.max(h), uv[1] * h / w.max(h)];
             let g = 0.62 * cloud(at[0] * 1100.0, at[1] * 1100.0) + 0.5 * cloud(at[0] * 2300.0 + 17.0, at[1] * 2300.0 + 31.0);
             // As in film: strongest in the middle, none in pure black and white.
@@ -401,6 +418,11 @@ impl Draw<'_> {
 
 /// The finished picture, RGBA, in the colours of `out`.
 pub fn draw(photo: &Deep, look: &Look2, out: Space) -> Vec<[u16; 4]> {
+    draw_framed(photo, look, &Frame::whole(photo.w, photo.h), out)
+}
+
+/// The same, turned, cropped and made smaller. Its size is `frame.out`.
+pub fn draw_framed(photo: &Deep, look: &Look2, frame: &Frame, out: Space) -> Vec<[u16; 4]> {
     let local = std::iter::once(&look.main)
         .chain(look.masks.iter().map(|m| &m.delta))
         .any(Settings::looks_around);
@@ -409,6 +431,7 @@ pub fn draw(photo: &Deep, look: &Look2, out: Space) -> Vec<[u16; 4]> {
         photo,
         look,
         around: local.then(|| around(photo)),
+        size: (frame.w as f32, frame.h as f32),
         side: [aspect.min(1.0) as f32, (1.0 / aspect).min(1.0) as f32],
         luma: photo.space.luma(),
         from: between(photo.space, Space::Wide),
@@ -416,12 +439,50 @@ pub fn draw(photo: &Deep, look: &Look2, out: Space) -> Vec<[u16; 4]> {
         from_srgb: between(Space::Srgb, Space::Wide),
         t: Tables::new(out),
     };
-    let mut px = vec![[0; 4]; photo.w * photo.h];
-    px.par_chunks_mut(photo.w).enumerate().for_each(|(y, row)| {
+    let store = |c: V3, a: u16| {
+        let [r, g, b] = c.map(|v| (v * 65535.0 + 0.5) as u16);
+        [r, g, b, a]
+    };
+    // Noise and sharpness are about the pixels of the photo itself: they come first.
+    let settings = std::iter::once(&look.main).chain(look.masks.iter().map(|m| &m.delta));
+    let detail = !frame.exact() && settings.into_iter().any(|s| s.noise > 0.0 || s.noise_colour > 0.0 || s.sharpen > 0.0);
+    let ready = detail.then(|| {
+        let mut px = vec![[0; 4]; photo.w * photo.h];
+        px.par_chunks_mut(photo.w).enumerate().for_each(|(y, row)| {
+            for (x, o) in row.iter_mut().enumerate() {
+                let (ix, iy) = (x as isize, y as isize);
+                let uv = d.middle(ix, iy);
+                *o = store(d.detail(ix, iy, uv, &d.settings(uv).0).map(|v| v.clamp(0.0, 1.0)), photo.alpha(x, y));
+            }
+        });
+        px
+    });
+    let from = ready.as_deref().unwrap_or(photo.pixels());
+
+    let mut px = vec![[0; 4]; frame.w * frame.h];
+    px.par_chunks_mut(frame.w).enumerate().for_each(|(y, row)| {
         for (x, o) in row.iter_mut().enumerate() {
-            let [r, g, b] = d.pixel(x, y).map(|v| (v * 65535.0 + 0.5) as u16);
-            *o = [r, g, b, photo.alpha(x, y)];
+            let at = [(x as f32 + 0.5) / frame.w as f32, (y as f32 + 0.5) / frame.h as f32];
+            if frame.exact() {
+                let [ix, iy] = frame.pixel(x, y);
+                let uv = d.middle(ix, iy);
+                let (a, curves) = d.settings(uv);
+                *o = store(d.finish(d.detail(ix, iy, uv, &a), uv, at, &a, &curves), photo.alpha(ix as usize, iy as usize));
+                continue;
+            }
+            let [u, v] = frame.place(x, y);
+            // A hair outside is a rounding error; further out there is nothing.
+            if !(-1e-5..=1.0 + 1e-5).contains(&u) || !(-1e-5..=1.0 + 1e-5).contains(&v) {
+                continue;
+            }
+            let [r, g, b, alpha] = Deep::between(from, photo.w, photo.h, u * photo.w as f64, v * photo.h as f64);
+            let uv = [u as f32, v as f32];
+            let (a, curves) = d.settings(uv);
+            *o = store(d.finish([r, g, b], uv, at, &a, &curves), (alpha * 65535.0 + 0.5) as u16);
         }
     });
-    px
+    if frame.out == (frame.w, frame.h) {
+        return px;
+    }
+    shrink(&px, frame.w, frame.h, frame.out.0, frame.out.1)
 }

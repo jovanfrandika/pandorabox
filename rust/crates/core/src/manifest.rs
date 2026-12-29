@@ -1,5 +1,6 @@
 //! `kind: Edit`: everything needed to make one finished picture again, and what it
 //! has to look like. Only finished numbers, no formulas and no other files.
+use crate::geometry;
 use crate::js;
 use crate::preset::{finished, get, Kind, Part, Problem, Reader, Shape, API_VERSION};
 use crate::settings::{mask_settings, settings, shapes};
@@ -20,6 +21,7 @@ pub struct Manifest {
     pub process: u8,
     pub photo: PhotoFile,
     pub files: Vec<LookFile>,
+    pub geometry: Map<String, Json>,
     pub look: Map<String, Json>,
     pub masks: Vec<(String, Shape, Map<String, Json>)>,
     pub output: Output,
@@ -65,9 +67,16 @@ impl Manifest {
     pub fn facts_from(photo: &Json) -> Vec<(String, f64)> {
         FACTS.iter().filter_map(|k| Some(((*k).to_string(), photo[*k].as_f64()?))).collect()
     }
+    /// The geometry of a finished look, without what does nothing.
+    pub fn geometry_of(look: &Json) -> Map<String, Json> {
+        geometry::plain(&look["geometry"])
+    }
     /// The look as the drawing wants it: one object with the masks in it.
     pub fn full_look(&self) -> Json {
         let mut out = self.look.clone();
+        if !self.geometry.is_empty() {
+            out.insert("geometry".into(), self.geometry.clone().into());
+        }
         if !self.masks.is_empty() {
             let list = self.masks.iter().map(|(n, s, l)| json!({ "name": n, "shape": s.json(), "look": l }));
             out.insert("masks".into(), list.collect());
@@ -91,7 +100,7 @@ impl Manifest {
             out
         };
         let masks = |m: &Manifest| m.masks.iter().map(|(n, s, l)| (n.clone(), s.json().to_string(), mean(l))).collect::<Vec<_>>();
-        self.process == o.process && mean(&self.look) == mean(&o.look) && masks(self) == masks(o)
+        self.process == o.process && self.geometry == o.geometry && mean(&self.look) == mean(&o.look) && masks(self) == masks(o)
     }
 
     pub fn write(&self) -> String {
@@ -115,6 +124,7 @@ impl Manifest {
         for f in &self.files {
             let _ = writeln!(o, "    - file: {}\n      sha256: {}", quoted(&f.file), quoted(&f.sha256));
         }
+        o += &geometry::write(&self.geometry);
         let look = body(settings(), &self.look, 2, false);
         o += &if look.is_empty() {
             "  look: {}\n".to_string()
@@ -217,7 +227,7 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     let name = r.text(get(&meta, "name"), "The name", 200);
     let spec = r.entries(
         get(&top, "spec"),
-        Some(&["engine", "process", "photo", "files", "look", "masks", "output"]),
+        Some(&["engine", "process", "photo", "files", "geometry", "look", "masks", "output"]),
         "The spec of a manifest",
     );
     let mut process = 0;
@@ -286,13 +296,17 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
         sha256: hash(r, get(&t, "sha256"), "The sha256 of the picture"),
         pixels: hash(r, get(&t, "pixels"), "The sha256 of the pixels"),
     };
+    let mut look = look?.look?;
+    // As `plain` has it, so that a manifest that was read is like the one written.
+    let geometry = geometry::plain(&look.remove("geometry").unwrap_or_default());
     Some(Manifest {
         name,
         engine: r.text(get(&spec, "engine"), "The engine", 40),
         process,
         photo,
         files,
-        look: look?.look?,
+        geometry,
+        look,
         masks,
         output,
     })

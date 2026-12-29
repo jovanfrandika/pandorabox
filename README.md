@@ -32,7 +32,8 @@ Pandorabox reads the files, checks them, and works out the finished settings.
 It is written in Rust. As a command it also draws the photo, without a browser or
 a graphics card. Web pages and Node.js use it as WebAssembly.
 
-A second kind of file, `kind: Mask`, changes a part of the photo, such as the sky.
+There are two more kinds of file: `kind: Mask` changes a part of the photo, such as
+the sky, and `kind: Geometry` turns it, crops it and makes it smaller.
 
 - [Pandora file reference](docs/reference.md)
 - [Examples](examples)
@@ -59,6 +60,7 @@ rust/target/release/pandorabox render examples/base/film.yaml examples/clean-raw
 ```sh
 rust/target/release/pandorabox apply photo.jpg examples/base/film.yaml examples/masks/darken-sky.yaml -o new.jpg
 rust/target/release/pandorabox apply photo.jpg examples/night-street.yaml -o new.png --set mood=80
+rust/target/release/pandorabox apply photo.jpg examples/base/film.yaml examples/square.yaml -o small.jpg --long-side 800
 ```
 
 It opens JPEG and PNG photos, turns them upright, and saves them as JPEG or PNG.

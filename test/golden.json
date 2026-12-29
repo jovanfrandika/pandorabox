@@ -668,6 +668,44 @@
    }
   }
  },
+ "square.yaml": {
+  "unknown": {
+   "process": 2,
+   "geometry": {
+    "crop": [
+     0,
+     0,
+     100,
+     100
+    ],
+    "longSide": 1080
+   }
+  },
+  "day": {
+   "process": 2,
+   "geometry": {
+    "crop": [
+     16.6667,
+     0,
+     83.3333,
+     100
+    ],
+    "longSide": 1080
+   }
+  },
+  "night": {
+   "process": 2,
+   "geometry": {
+    "crop": [
+     0,
+     0,
+     100,
+     100
+    ],
+    "longSide": 1080
+   }
+  }
+ },
  "two-tone.yaml": {
   "unknown": {
    "gradeShadowsHue": 185,

@@ -1,0 +1,21 @@
+# The largest square from the middle, no larger than a phone shows.
+apiVersion: pandora/v1
+kind: Geometry
+metadata:
+  name: square
+  description: A square from the middle.
+spec:
+  values:
+    pixels:
+      default: 1080
+      min: 100
+      max: 8000
+      label: Size
+  crop:
+    from:
+      - "= 50 - 50 * min(1, (photo.height ?? 1) / (photo.width ?? 1))"
+      - "= 50 - 50 * min(1, (photo.width ?? 1) / (photo.height ?? 1))"
+    to:
+      - "= 50 + 50 * min(1, (photo.height ?? 1) / (photo.width ?? 1))"
+      - "= 50 + 50 * min(1, (photo.width ?? 1) / (photo.height ?? 1))"
+  longSide: = values.pixels
