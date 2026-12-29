@@ -1,7 +1,7 @@
 // Pictures written down as manifests. Every computer has to make the same ones,
 // to the last byte. `npm run made` writes them again, after a change on purpose.
 import { spawnSync } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,14 +48,14 @@ export const MADE = {
 };
 
 if (process.argv.includes('--write')) {
-  const busy = join(tmpdir(), 'busy.yaml');
+  const own = mkdtempSync(join(tmpdir(), 'pandorabox-')), busy = join(own, 'busy.yaml');
   writeFileSync(busy, BUSY);
   for (const [name, { photo, files, out, more = [] }] of Object.entries(MADE)) {
-    const to = join(root, `test/made/${name}.yaml`), picture = join(tmpdir(), out);
+    const to = join(root, `test/made/${name}.yaml`), picture = join(own, out);
     rmSync(to, { force: true });
     const r = spawnSync(bin, ['apply', photo, ...files.map((f) => (f === 'BUSY' ? busy : f)), '-o', picture, ...more, '--manifest', to], { cwd: root, encoding: 'utf8' });
     if (r.status) throw new Error(`${name}: ${r.stderr}`);
     rmSync(picture);
   }
-  rmSync(busy);
+  rmSync(own, { recursive: true });
 }
