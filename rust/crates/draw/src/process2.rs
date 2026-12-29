@@ -5,7 +5,7 @@
 //!   exposure, highlights, shadows, vignette -> tone -> colour -> grain -> the file
 use crate::frame::{shrink, Frame};
 use crate::look::Shape;
-use crate::look2::{Curves, Look2, Mask2, Settings};
+use crate::look2::{Area, Curves, Look2, Mask2, Settings};
 use crate::maps::lerp;
 use crate::maps2::{around, stops, Around, Deep};
 use pandora_colour::{atan2, bend, between, cos, decode, dot, encode, exp, exp2, pow, sin, smoothstep, times, Space, Tables, LUMA, M3, V3};
@@ -64,14 +64,18 @@ fn low(c: V3) -> f32 {
 }
 
 impl Mask2 {
-    pub(crate) fn strength(&self, p: [f32; 2]) -> f32 {
-        let k = match &self.shape {
-            Shape::Linear { from, to } => {
+    /// uv: the place in the photo, 0 to 1. side: the photo in a measure that has 1
+    /// for its longer side.
+    pub(crate) fn strength(&self, uv: [f32; 2], side: [f32; 2]) -> f32 {
+        let p = [uv[0] * side[0], uv[1] * side[1]];
+        let k = match &self.area {
+            Area::Painted(brush) => brush.at(uv),
+            Area::Drawn(Shape::Linear { from, to }) => {
                 let d = [to[0] - from[0], to[1] - from[1]];
                 let t = ((p[0] - from[0]) * d[0] + (p[1] - from[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-8);
                 1.0 - smoothstep(0.0, 1.0, t)
             }
-            Shape::Radial { at, r, turn, feather } => {
+            Area::Drawn(Shape::Radial { at, r, turn, feather }) => {
                 let d = [p[0] - at[0], p[1] - at[1]];
                 let (s, c) = (sin(*turn), sin(*turn + PI / 2.0));
                 let q = [(c * d[0] + s * d[1]) / r[0], (c * d[1] - s * d[0]) / r[1]];
@@ -258,7 +262,7 @@ impl Draw<'_> {
         let mut own = look.main.clone();
         let mut curves: Vec<(&Curves, f32)> = look.curves.iter().map(|c| (c, 1.0)).collect();
         for m in &look.masks {
-            let k = m.strength([uv[0] * self.side[0], uv[1] * self.side[1]]);
+            let k = m.strength(uv, self.side);
             if k > 0.0 {
                 own.add(&m.delta, k);
                 curves.extend(m.curves.iter().map(|c| (c, k)));

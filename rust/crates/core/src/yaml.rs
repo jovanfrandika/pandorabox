@@ -116,6 +116,10 @@ impl Source {
         }
     }
     pub fn open(text: &str, file: &str, errors: &mut Vec<Problem>) -> Source {
+        Source::open_big(text, file, LIMITS.file_size, errors)
+    }
+    /// most: how many characters it can have.
+    pub fn open_big(text: &str, file: &str, most: usize, errors: &mut Vec<Problem>) -> Source {
         let chars: Vec<char> = text.chars().collect();
         let mut src = Source {
             lines: line_starts(&chars),
@@ -123,7 +127,7 @@ impl Source {
             file: file.into(),
             root: None,
         };
-        match refuse(&src.chars, text).map_or_else(|| parse(text, &src.chars, &src.lines), |w| Err(vec![w])) {
+        match refuse(&src.chars, text, most).map_or_else(|| parse(text, &src.chars, &src.lines), |w| Err(vec![w])) {
             Ok(root) => src.root = root,
             Err(list) => errors.extend(list.iter().take(LIMITS.errors).map(|w| src.place(w.1).problem(w.0.clone()))),
         }
@@ -147,9 +151,9 @@ fn line_starts(chars: &[char]) -> Vec<usize> {
 }
 
 /// Files that would only cost time.
-fn refuse(chars: &[char], text: &str) -> Option<Wrong> {
-    if js::len(text) > LIMITS.file_size {
-        return Some(Wrong(format!("This file is too big. The limit is {} KB.", LIMITS.file_size / 1024), 0));
+fn refuse(chars: &[char], text: &str, most: usize) -> Option<Wrong> {
+    if js::len(text) > most {
+        return Some(Wrong(format!("This file is too big. The limit is {} KB.", most / 1024), 0));
     }
     let mut level = 0usize;
     for (i, c) in chars.iter().enumerate() {

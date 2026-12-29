@@ -1,5 +1,6 @@
 //! A finished look for process 2. A mask can have every setting the photo has,
 //! but the vignette: that one is about the whole photo.
+use crate::brush::{Painted, MOST};
 use crate::look::{curve, num, points, read_shape, slider, Shape, COLOURS, ZONES};
 use pandora_colour::{between, decode, times, Space, Tables};
 use serde_json::Value;
@@ -102,8 +103,13 @@ impl Curves {
     }
 }
 
+pub enum Area {
+    Drawn(Shape),
+    Painted(Painted),
+}
+
 pub struct Mask2 {
-    pub shape: Shape,
+    pub area: Area,
     pub invert: bool,
     pub delta: Settings,
     pub curves: Option<Curves>,
@@ -121,9 +127,13 @@ impl Look2 {
         if !v.is_object() {
             return Err("The look is not an object.".into());
         }
+        let mut left = MOST;
         let mask = |m: &Value| {
             Ok(Mask2 {
-                shape: read_shape(&m["shape"], w, h)?,
+                area: match &m["shape"] {
+                    s if s["type"] == "brush" => Area::Painted(Painted::read_some(&s["strokes"], w, h, &mut left)?),
+                    s => Area::Drawn(read_shape(s, w, h)?),
+                },
                 invert: m["shape"]["invert"] == true,
                 delta: Settings::read(&m["look"]),
                 curves: Curves::read(&m["look"]["curves"])?,

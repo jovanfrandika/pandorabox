@@ -66,12 +66,43 @@ const SPOTS = `  heal:
       size: 0.8%
       from: [75%, 71%]
 `;
+// So are brushes.
+const BRUSHES = `  masks:
+    - name: "Brush"
+      brush:
+        - size: 12%
+          soft: 60
+          path: "20,30 45.5,35.25 60,55"
+        - size: 5%
+          soft: 0
+          erase: true
+          path: "45,35 46,60"
+        - size: 3.3%
+          soft: 100
+          path: "80,80"
+      look:
+        exposure: 40
+        hue: 30
+        curves:
+          rgb:
+            - [0, 0.1]
+            - [1, 1]
+    - name: "Brush 2"
+      brush:
+        - size: 20%
+          soft: 80
+          path: "-5,90 105,95"
+      invert: true
+      look:
+        saturation: -60
+`;
 export const MADE = {
   'busy-p3': { photo: `${app}/phone.jpg`, files: ['BUSY', 'examples/masks/cold-shadows.yaml', 'examples/masks/spotlight.yaml'], out: 'a.jpg' },
   'busy-srgb-16': { photo: `${app}/picture.png`, files: ['BUSY'], out: 'a.png', more: ['--bits', '16'] },
   'from-p3-to-srgb': { photo: `${app}/phone.jpg`, files: ['BUSY'], out: 'a.png', more: ['--colours', 'srgb'] },
   geometry: { photo: `${app}/phone.jpg`, files: ['BUSY', 'GEOMETRY', 'examples/masks/spotlight.yaml'], out: 'a.jpg' },
   healed: { photo: `${app}/phone.jpg`, files: ['BUSY', 'LENS'], out: 'a.jpg', spots: SPOTS },
+  painted: { photo: `${app}/phone.jpg`, files: ['BUSY', 'GEOMETRY'], out: 'a.jpg', brushes: BRUSHES },
   'old-process': { photo: `${app}/picture.png`, files: ['examples/night-street.yaml', 'examples/masks/darken-sky.yaml'], out: 'a.jpg', more: ['--quality', '80'] },
 };
 
@@ -80,14 +111,14 @@ if (process.argv.includes('--write')) {
   writeFileSync(made.BUSY, BUSY);
   writeFileSync(made.GEOMETRY, GEOMETRY);
   writeFileSync(made.LENS, LENS);
-  for (const [name, { photo, files, out, more = [], spots }] of Object.entries(MADE)) {
+  for (const [name, { photo, files, out, more = [], spots = '', brushes = '' }] of Object.entries(MADE)) {
     const to = join(root, `test/made/${name}.yaml`), picture = join(own, out);
     rmSync(to, { force: true });
     const r = spawnSync(bin, ['apply', photo, ...files.map((f) => made[f] ?? f), '-o', picture, ...more, '--manifest', to], { cwd: root, encoding: 'utf8' });
     if (r.status) throw new Error(`${name}: ${r.stderr}`);
-    if (spots) {
+    if (spots || brushes) {
       const first = join(own, 'first.yaml'), text = readFileSync(to, 'utf8'), at = text.indexOf('\n  output:');
-      writeFileSync(first, text.slice(0, at).replace('  geometry:\n', `${spots}  geometry:\n`) + text.slice(at).replace(/ {4}(sha256|pixels): .*\n/g, ''));
+      writeFileSync(first, text.slice(0, at + 1).replace('  geometry:\n', `${spots}  geometry:\n`) + brushes + text.slice(at + 1).replace(/ {4}(sha256|pixels): .*\n/g, ''));
       rmSync(to);
       const again = spawnSync(bin, ['reproduce', first, photo, '-o', picture, '--manifest', to], { cwd: root, encoding: 'utf8' });
       if (again.status) throw new Error(`${name}: ${again.stderr}`);

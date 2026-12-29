@@ -75,6 +75,34 @@ test('manifest: written, read back, and never fooled', () => {
       [spot.repeat(101), /at most 100 spots/],
       ['    much: 1\n', /at most 100 spots/],
     ]) assert.match(healing(s), message, s);
+
+    const brush = '    - name: "Face"\n      brush:\n        - size: 8%\n          soft: 50\n          path: "20,30 40.123456789,35"\n        - size: 2.5%\n          soft: 0\n          erase: true\n          path: "-5,50"\n      invert: true\n      look:\n        exposure: 30\n';
+    const paint = (s, from = plan, name = 'paint.yaml') => { write(name, from.replace(/( {2}masks:\n[^]*?)?(?= {2}output:\n)/, () => `  masks:\n${s}`)); return run('reproduce', name, 'My photo.jpg', '-o', 'painted.jpg', '--manifest', `done-${name}`); };
+    r = paint(brush);
+    assert.equal(r.status, 0, r.stderr); assert.ok(read('done-paint.yaml').includes(`  masks:\n${brush}`), read('done-paint.yaml'));
+    assert.match(run('reproduce', 'done-paint.yaml', 'My photo.jpg').stdout, /to the last byte/);
+    write('moved.yaml', read('done-paint.yaml').replace('20,30', '25,30'));
+    assert.match(run('reproduce', 'moved.yaml', 'My photo.jpg').stderr, /Not the same picture/);
+    // Hours of painting are longer than any preset can be.
+    const long = `          path: "${'12.345678,23.456789 '.repeat(2000).trim()}"\n`, much = brush.replace(/ +path: "20.*\n/, long);
+    r = paint(much + much.replace('Face', 'Hair'), plan, 'long.yaml'); assert.equal(r.status, 0, r.stderr);
+    for (const [s, message] of [
+      [brush.replace('8%', '8'), /"size" is a radius from 0\.01% to 100%/],
+      [brush.replace('soft: 50', 'soft: 101'), /"soft" is a number from 0 to 100/],
+      [brush.replace('erase: true', 'erase: 1'), /"erase" is true or false/],
+      [brush.replace('20,30', '20'), /"path" has 1 to 2000 points/],
+      [brush.replace('20,30', '1e3,30'), /"path" has/],
+      [brush.replace(/20,30[^"]*/, ''), /"path" has/],
+      [brush.replace(/20,30[^"]*/, '1,1 '.repeat(2001)), /"path" has/],
+      [brush.replace('soft: 50', 'soft: 50\n          flow: 3'), /A stroke has no "flow"/],
+      [brush.replace('      invert', '      radial: { at: [50%, 50%], size: 20% }\n      invert'), /one shape: "linear", "radial" or "brush"/],
+      [brush.replace('invert: true', 'invert: 1'), /"invert" is true or false/],
+      ['    - name: "a"\n      look: {}\n', /needs a whole shape/],
+      [`    - name: "a"\n      brush:\n${'        - { size: 1%, soft: 0, path: "1,1" }\n'.repeat(501)}      look: {}\n`, /at most 500 strokes/],
+    ]) assert.match(paint(s, plan, 'bad.yaml').stderr, message, s.slice(0, 200));
+    assert.match(paint(brush, plan.replace('process: 2', 'process: 1'), 'bad.yaml').stderr, /"brush" needs "process: 2"/);
+    write('file.yaml', file(`process: 2\n${brush.split('\n').slice(1).map((l) => l.slice(6)).join('\n')}`, 'face', 'Mask'));
+    assert.match(run('check', 'file.yaml').stdout + run('check', 'file.yaml').stderr, /"brush"/);
     write('early.yaml', plan.replace('process: 2', 'process: 1').replace('  look:\n', `  heal:\n${spot}  look:\n`));
     assert.match(run('reproduce', 'early.yaml', 'My photo.jpg', '-o', 'no.jpg').stderr, /"heal" needs "process: 2"/);
 
