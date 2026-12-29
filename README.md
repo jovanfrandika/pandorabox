@@ -98,7 +98,7 @@ that on Linux, Windows and macOS.
 ## Use it in a program
 
 ```js
-import { apply, compile, readManifest, readPipeline, update, write, writeManifest } from 'pandorabox';
+import { apply, compile, readManifest, readPipeline, update, updatePipeline, write, writeManifest } from 'pandorabox';
 
 const { preset, errors } = compile(text, {
   file: 'night-street.yaml',
@@ -119,6 +119,7 @@ const { manifest } = readManifest(edit); // a manifest as plain data
 writeManifest(manifest);                 // { text, errors }: and back, for edits made in your program
 
 readPipeline(text, { file: 'two-versions.yaml', load }); // { pipeline: { jobs, outputs }, errors, skipped }
+updatePipeline(text, 'base', { off: true });            // or { from }, or { use: 0, values: { mood: 20 } }
 ```
 
 Install it from the package of a [release](https://github.com/spelvia/pandorabox/releases): it has the

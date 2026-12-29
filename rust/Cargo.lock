@@ -263,14 +263,14 @@ dependencies = [
 
 [[package]]
 name = "pandora-colour"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "pandora-core"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "saphyr-parser",
  "serde_json",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "pandora-draw"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "half",
  "pandora-colour",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "pandora-ffi"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "pandora-core",
  "pandora-draw",
@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "pandora-photo"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "jpeg-encoder",
  "moxcms",
@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "pandorabox"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "pandora-colour",
  "pandora-core",

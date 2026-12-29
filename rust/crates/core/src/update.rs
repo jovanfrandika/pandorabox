@@ -1,11 +1,13 @@
 //! Changes settings inside a Pandora file and leaves the rest of the text as it
 //! was: comments, formulas, spacing. The result is checked, not trusted.
+use crate::formula::Val;
 use crate::js;
 use crate::names::to_name;
+use crate::pipeline::Pipeline;
 use crate::preset::{compile, Kind, Load, Part, Rendered};
 use crate::settings::{mask_settings, settings, shapes, CURVES};
-use crate::write::shape_value;
-use crate::yaml::{Node, Source};
+use crate::write::{quoted, shape_value};
+use crate::yaml::{plain, Kind as Y, Node, Source};
 use serde_json::Value as Json;
 
 fn points(v: &Json) -> String {
@@ -41,7 +43,8 @@ impl Text<'_> {
     }
     fn indent(&self, at: usize) -> String {
         let start = self.0[..at].iter().rposition(|c| *c == '\n').map_or(0, |p| p + 1);
-        self.0[start..at].iter().collect()
+        // What is before a key of a list item, like "- ", takes room too.
+        self.0[start..at].iter().map(|c| if js::is_space(*c) { *c } else { ' ' }).collect()
     }
     fn trimmed(&self, from: usize, to: usize) -> usize {
         from + self.0[from..to].iter().rposition(|c| !js::is_space(*c)).map_or(0, |p| p + 1)
@@ -97,8 +100,10 @@ fn put(text: &str, path: &[&str], value: &str) -> Option<String> {
     if !errors.is_empty() {
         return None;
     }
-    let t = Text(&src.chars);
-    let mut map = src.root.as_ref()?;
+    put_in(&Text(&src.chars), src.root.as_ref()?, path, value)
+}
+/// The same from this map on.
+fn put_in(t: &Text, mut map: &Node, path: &[&str], value: &str) -> Option<String> {
     for (i, name) in path.iter().enumerate() {
         let items = map.map().filter(|m| !m.is_empty())?;
         let Some((key, v)) = items.iter().find(|(k, _)| k.text() == Some(name)) else {
@@ -215,6 +220,83 @@ pub fn update(text: &str, changes: &Json, file: &str, load: Load, values: &Json,
                 .all(|(_, c)| points(&end_look["curves"][c]) == points(&curves.unwrap_or(&look["curves"])[c])),
         };
     right.then_some(out)
+}
+
+/// Text or a number as it is written in a file.
+fn scalar(v: &Json) -> Option<String> {
+    let v = Val::read(v)?;
+    Some(match &v {
+        Val::Text(s) if matches!(plain(s), Y::Is(Val::Text(_))) && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c)) => s.clone(),
+        Val::Text(s) => quoted(s),
+        Val::Number(n) => js::number(*n),
+        Val::YesNo(b) => b.to_string(),
+    })
+}
+
+/// A pipeline with one job changed, or None when the text or the change has mistakes.
+/// changes: { from: another job or null for the photo, off: yes or no, use: the number
+/// of a file, values: { name: value } for that file }.
+pub fn update_pipeline(text: &str, job: &str, changes: &Json, file: &str, load: Load) -> Option<String> {
+    let read = |t: &str| Pipeline::read(t, file, load).ok();
+    let start = read(text)?;
+    let at = start.jobs.iter().position(|j| j.name == job)?;
+    let mut want = start.json();
+    let mut out = text.to_string();
+    if let Some(from) = changes.get("from").filter(|f| **f != want["jobs"][at]["from"]) {
+        out = put(
+            &out,
+            &["spec", "jobs", job, "from"],
+            &if from.is_null() { "null".into() } else { scalar(from)? },
+        )?;
+        want["jobs"][at]["from"] = from.clone();
+    }
+    if let Some(off) = changes.get("off").filter(|o| **o != want["jobs"][at]["off"]) {
+        out = put(&out, &["spec", "jobs", job, "off"], &off.as_bool()?.to_string())?;
+        want["jobs"][at]["off"] = off.clone();
+    }
+    if let Some(values) = changes["values"].as_object() {
+        let n = usize::try_from(changes["use"].as_u64()?).ok()?;
+        for (k, v) in values {
+            if want["jobs"][at]["use"].get(n)?["values"].get(k) == Some(v) {
+                continue;
+            }
+            out = put_value(&out, job, n, k, &scalar(v)?)?;
+            want["jobs"][at]["use"][n]["values"][k] = v.clone();
+        }
+    }
+    // Lines move, the rest has to be what was asked for.
+    let same = |v: &mut Json| {
+        for j in v["jobs"].as_array_mut().into_iter().flatten() {
+            j["at"] = Json::Null;
+        }
+    };
+    let mut got = read(&out)?.json();
+    same(&mut got);
+    same(&mut want);
+    // Without `outputs`, those follow the jobs.
+    if !start.said {
+        want["outputs"] = got["outputs"].clone();
+    }
+    (got == want).then_some(out)
+}
+fn put_value(text: &str, job: &str, n: usize, k: &str, value: &str) -> Option<String> {
+    let mut errors = vec![];
+    let src = Source::open(text, "", &mut errors);
+    let t = Text(&src.chars);
+    let mut node = src.root.as_ref()?;
+    for name in ["spec", "jobs", job, "use"] {
+        node = node.map()?.iter().find(|(k, _)| k.key() == name).map(|(_, v)| v)?;
+    }
+    let one = node.seq()?.get(n)?;
+    if one.map().is_some() {
+        return put_in(&t, one, &["values", k], value);
+    }
+    let path: String = src.chars.get(one.at..t.trimmed(one.at, one.end))?.iter().collect();
+    Some(t.splice(
+        one.at,
+        one.at + path.chars().count(),
+        &format!("{{ file: {path}, values: {{ {k}: {value} }} }}"),
+    ))
 }
 
 /// The same text under another name, or None when it has no place for one.

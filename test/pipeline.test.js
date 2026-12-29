@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LIMITS, readManifest, readPipeline, writeManifest } from './engine.js';
+import { LIMITS, applyJob, readManifest, readPipeline, updatePipeline, writeManifest } from './engine.js';
 import { file } from './kit.js';
 import { bin, root } from './made.mjs';
 
@@ -108,4 +108,35 @@ test('run: the pictures, their manifests, and one job at a time', () => {
     assert.equal(run('run', 'pipe.yaml', 'p.jpg').status, 2);
     assert.match(run('apply', 'p.jpg', 'pipe.yaml', '-o', 'x.jpg').stderr, /pandorabox run/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('one job changed in the text, the rest left as it was', () => {
+  const text = pipe('jobs:\n  base: # the start\n    use:\n      - file: film.yaml   # my film\n        values:\n          strength: 40\n      - sky.yaml\n  end: { from: base, when: = photo.iso > 5, use: [film.yaml] } # last\n').replaceAll('\n', '\r\n');
+  const set = (job, changes, t = text) => updatePipeline(t, job, changes, { load });
+  assert.equal(set('base', { use: 0, values: { strength: 12 } }), text.replace('strength: 40', 'strength: 12'));
+  assert.equal(set('end', { use: 0, values: { strength: 12.5 } }), text.replace('use: [film.yaml]', 'use: [{ file: film.yaml, values: { strength: 12.5 } }]'));
+  assert.equal(set('end', { off: true }), text.replace('{ from: base', '{ off: true, from: base'));
+  assert.equal(set('end', { off: false }, set('end', { off: true })), text.replace('{ from: base', '{ off: false, from: base'));
+  assert.equal(set('end', { from: null }), text.replace('from: base', 'from: null'));
+  assert.equal(set('end', { from: 'base', off: false }), text, 'nothing to change');
+  const off = set('base', { off: true });
+  assert.ok(off.includes('# my film') && off.includes('# last'));
+  assert.equal(readPipeline(off, { load }).pipeline.jobs[0].off, true);
+  // A value the item has no place for yet.
+  const bare = pipe('jobs:\n  base:\n    use:\n      - file: film.yaml\n');
+  assert.equal(set('base', { use: 0, values: { strength: 7 } }, bare), pipe('jobs:\n  base:\n    use:\n      - file: film.yaml\n        values:\n          strength: 7\n').trimEnd() + '\n');
+  // Refused: no change is better than a wrong one.
+  for (const [job, changes] of [['base', { from: 'end' }], ['base', { from: 'none' }], ['none', { off: true }], ['base', { use: 1, values: { strength: 5 } }], ['base', { use: 9, values: { strength: 5 } }], ['base', { use: 0, values: { strength: 500 } }], ['base', { off: 'yes' }]]) assert.equal(set(job, changes), null, JSON.stringify([job, changes]));
+  assert.equal(set('base', { off: true }, 'nonsense'), null);
+});
+
+test('one job on the picture it starts from', () => {
+  const text = pipe('jobs:\n  a: { use: [{ file: film.yaml, values: { strength: 30 } }, tall.yaml, sky.yaml], when: = photo.height > photo.width }\n  b: { off: true, use: [old.yaml] }\n');
+  const run = (job, photo) => applyJob(text, job, { photo, load });
+  const tall = run('a', { width: 10, height: 20 });
+  assert.deepEqual([tall.runs, tall.look.contrast, tall.look.geometry, tall.masks[0].name, tall.errors], [true, 30, { turn: 90 }, 'sky', []]);
+  assert.equal(run('a', { width: 20, height: 10 }).runs, false);
+  assert.equal(run('b', { width: 10, height: 20 }).runs, false);
+  assert.match(run('c').errors[0].message, /no such job/);
+  assert.equal(applyJob('nonsense', 'a').look, null);
 });

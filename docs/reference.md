@@ -347,6 +347,7 @@ there. Pictures from last time are made again.
 | `from` | The job it builds on. Without it: the photo. |
 | `when` | `true`, `false`, or a [formula](#formulas). When it is false the job does nothing, and the jobs on top of it get the picture it would have started from. |
 
+- `off: true` switches a job off by hand, and keeps its `when` for later.
 - `from` decides what comes first, not the place in the file. Jobs cannot go in a circle.
 - Files in one job work as they do on one photo: a later preset replaces the settings
   of the ones before it, masks add up, and the order in which it all happens is fixed. To

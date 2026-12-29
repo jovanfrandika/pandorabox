@@ -23,6 +23,15 @@ fn preset(p: &Preset) -> Json {
 fn rendered(r: &Rendered) -> Json {
     json!({ "look": r.look, "shape": r.shape.as_ref().map(Shape::json), "errors": problems(&r.errors) })
 }
+fn applied(a: &engine::Applied) -> Json {
+    json!({
+        "look": a.look,
+        "masks": a.look.is_some().then(|| a.masks.iter().map(|m| json!({ "file": m.file, "name": m.name, "shape": m.shape.json(), "look": m.look })).collect::<Json>()),
+        "errors": problems(&a.errors),
+        "files": a.files.iter().map(|f| json!({ "file": f.file, "preset": f.preset.as_ref().map(preset), "look": f.look, "shape": f.shape.as_ref().map(Shape::json), "errors": problems(&f.errors) })).collect::<Json>(),
+        "from": a.from.iter().map(|(k, i)| (k.clone(), json!(i))).collect::<Map<_, _>>(),
+    })
+}
 fn answer(q: &Json) -> Json {
     let need = RefCell::new(vec![]);
     // Files are kept per place: two people's presets can extend one name.
@@ -61,13 +70,7 @@ fn answer(q: &Json) -> Json {
                 })
                 .collect();
             let a = engine::apply(&inputs, &q["photo"]);
-            json!({
-                "look": a.look,
-                "masks": a.look.is_some().then(|| a.masks.iter().map(|m| json!({ "file": m.file, "name": m.name, "shape": m.shape.json(), "look": m.look })).collect::<Json>()),
-                "errors": problems(&a.errors),
-                "files": a.files.iter().map(|f| json!({ "file": f.file, "preset": f.preset.as_ref().map(preset), "look": f.look, "shape": f.shape.as_ref().map(Shape::json), "errors": problems(&f.errors) })).collect::<Json>(),
-                "from": a.from.iter().map(|(k, i)| (k.clone(), json!(i))).collect::<Map<_, _>>(),
-            })
+            applied(&a)
         }
         "update" => json!({ "text": engine::update(text(q, "text"), &q["changes"], file(q), &own, &q["values"], &q["photo"]) }),
         "rename" => json!({ "text": engine::rename(text(q, "text"), text(q, "name")) }),
@@ -87,6 +90,19 @@ fn answer(q: &Json) -> Json {
             Ok(p) => json!({ "pipeline": p.json(), "errors": [], "skipped": problems(&p.idle()) }),
             Err(e) => json!({ "pipeline": null, "errors": problems(&e), "skipped": [] }),
         },
+        // A job on the picture it starts from. photo: about that picture.
+        "applyJob" => match engine::Pipeline::read(text(q, "text"), file(q), &own) {
+            Ok(p) => match p.jobs.iter().find(|j| j.name == text(q, "job")) {
+                Some(j) => {
+                    let mut out = applied(&j.apply(&q["photo"], &own));
+                    out["runs"] = j.runs(&q["photo"]).into();
+                    out
+                }
+                None => json!({ "look": null, "errors": [{ "message": "There is no such job." }] }),
+            },
+            Err(e) => json!({ "look": null, "errors": problems(&e) }),
+        },
+        "updatePipeline" => json!({ "text": engine::update_pipeline(text(q, "text"), text(q, "job"), &q["changes"], file(q), &own) }),
         "shapeValue" => {
             let v = &q["value"];
             let part = match (v.as_f64(), v[0].as_f64(), v[1].as_f64()) {
