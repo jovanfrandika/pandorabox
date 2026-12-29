@@ -83,6 +83,10 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
   const writeMask = ({ name = '', shape, look = {} }) => ask({ ask: 'writeMask', name, shape, look }).text;
   const shapeValue = (type, name, value) => ask({ ask: 'shapeValue', type, name, value }).text;
 
+  /** An edit as plain data -> { text, errors }; and the other way around -> { manifest, errors }. */
+  const writeManifest = (edit) => safely(() => ask({ ask: 'writeManifest', edit }), (e) => ({ text: null, errors: [e] }));
+  const readManifest = (text, { file = 'edit.yaml' } = {}) => safely(() => ask({ ask: 'readManifest', text: String(text), file }), (e) => ({ manifest: null, errors: [{ ...e, file }] }));
+
   function compileFormula(text, scope) {
     const question = { ask: 'formula', text, values: Object.fromEntries(scope.values), photo: Object.fromEntries(scope.photo) };
     const { message, at, type, maybe } = ask(question);
@@ -90,5 +94,5 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
     return { type, maybe, run: ({ values, photo }) => ask({ ...question, facts: { values: Object.fromEntries(values), photo: Object.fromEntries(photo) } }).value };
   }
 
-  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, shapeValue, compileFormula };
+  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, writeManifest, readManifest, shapeValue, compileFormula };
 }

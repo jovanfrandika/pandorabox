@@ -317,8 +317,8 @@ byte. It needs only the manifest and the photo, not the Pandora files.
 
 - It works on any computer with the same version of Pandorabox. A newer version
   may give the same picture; `reproduce` tells you.
-- It is about pictures made by the command. A browser or a phone draws with its
-  graphics card, and those round a little differently.
+- "The same" is about pictures made by the command. A browser or a phone draws with
+  its graphics card, and those round a little differently.
 - The names of your files, and the ISO, aperture, shutter and focal length are in
   it. Folders, the camera, the date and the place are not.
 
@@ -373,7 +373,8 @@ spec:
 
 ### A manifest without a result
 
-Another program can write a manifest before the picture is made: leave out both
+Another program, such as Pandora in the browser, can write a manifest before the
+picture is made: leave out both
 `sha256` and `pixels` under `output`. `reproduce` then needs to know where the picture
 goes, has nothing to compare it with, and says so. With `--manifest` it writes the
 manifest again, with what came out:

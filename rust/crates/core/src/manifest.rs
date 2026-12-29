@@ -159,6 +159,131 @@ impl Manifest {
         out.into()
     }
 
+    /// Everything in it, for another program. `from_json` takes the same.
+    pub fn json(&self) -> Json {
+        let mut look = self.full_look();
+        let (heal, geometry, masks) = ["heal", "geometry", "masks"].map(|k| look.as_object_mut().and_then(|l| l.remove(k))).into();
+        let (p, t) = (&self.photo, &self.output);
+        json!({
+            "name": self.name, "engine": self.engine, "process": self.process,
+            "photo": {
+                "file": p.file, "sha256": p.sha256, "width": p.width, "height": p.height,
+                "facts": p.facts.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<Map<_, _>>(),
+            },
+            "files": self.files.iter().map(|f| json!({ "file": f.file, "sha256": f.sha256 })).collect::<Json>(),
+            "heal": heal.unwrap_or_else(|| json!([])),
+            "geometry": geometry.unwrap_or_else(|| json!({})),
+            "look": look,
+            "masks": masks.unwrap_or_else(|| json!([])),
+            "output": {
+                "file": t.file, "format": t.format, "quality": t.quality, "colours": t.colours, "bits": t.bits, "keep": t.keep,
+                "sha256": t.sha256, "pixels": t.pixels,
+            },
+        })
+    }
+
+    /// What another program made, as the text of a manifest. It is read back first:
+    /// what comes out is a manifest that says the same, or what is wrong.
+    pub fn write_json(v: &Json) -> Result<String, Vec<Problem>> {
+        let wrong = |message: &str| vec![Problem::plain(message)];
+        let m = Manifest::from_json(v).ok_or_else(|| wrong("These edits are not complete."))?;
+        let text = m.write();
+        if js::len(&text) > LIMITS.manifest_size {
+            return Err(wrong("There is too much painted on this photo for a manifest."));
+        }
+        if Manifest::read(&text, "manifest")?.same_look(&m) {
+            Ok(text)
+        } else {
+            Err(wrong("These edits cannot be written down."))
+        }
+    }
+
+    /// Places get the digits they have in a file. What is wrong otherwise is for `read` to say.
+    fn from_json(v: &Json) -> Option<Manifest> {
+        let text = |v: &Json| v.as_str().unwrap_or("").to_string();
+        let list = |v: &Json| v.as_array().cloned().unwrap_or_default();
+        let pair = |v: &Json, digits| Some([js::fixed(v[0].as_f64()?, digits), js::fixed(v[1].as_f64()?, digits)]);
+        let (p, t) = (&v["photo"], &v["output"]);
+        let size = |k: &str| p[k].as_u64().and_then(|n| u32::try_from(n).ok());
+        let stroke = |s: &Json| {
+            let path = s["path"].as_array()?.chunks(2);
+            Some(Stroke {
+                size: js::fixed(s["size"].as_f64()?, 4),
+                soft: js::fixed(s["soft"].as_f64()?, 4),
+                erase: s["erase"] == true,
+                // A hundredth of a pixel in the small picture that the brush paints.
+                path: path
+                    .map(|p| Some([js::fixed(p[0].as_f64()?, 3), js::fixed(p.get(1)?.as_f64()?, 3)]))
+                    .collect::<Option<_>>()?,
+            })
+        };
+        let area = |s: &Json| {
+            if s["type"] == "brush" {
+                return Some(Area::Painted {
+                    strokes: s["strokes"].as_array()?.iter().map(stroke).collect::<Option<_>>()?,
+                    invert: s["invert"] == true,
+                });
+            }
+            let mut shape = Shape::read(s)?;
+            for (_, part) in &mut shape.parts {
+                *part = match *part {
+                    Part::One(v) => Part::One(js::fixed(v, 4)),
+                    Part::Pair(v) => Part::Pair(v.map(|v| js::fixed(v, 4))),
+                };
+            }
+            Some(Area::Drawn(shape))
+        };
+        let mask = |m: &Json| Some((text(&m["name"]), area(&m["shape"])?, m["look"].as_object()?.clone()));
+        let spot = |s: &Json| {
+            Some(Spot {
+                at: pair(&s["at"], 6)?,
+                size: js::fixed(s["size"].as_f64()?, 6),
+                from: pair(&s["from"], 6)?,
+                clone: s["method"] == "clone",
+            })
+        };
+        let mut geometry = v["geometry"].clone();
+        for v in geometry.as_object_mut().into_iter().flat_map(Map::values_mut) {
+            match v {
+                Json::Array(l) => l.iter_mut().for_each(four),
+                v => four(v),
+            }
+        }
+        Some(Manifest {
+            name: crate::to_name(&text(&v["name"])),
+            engine: env!("CARGO_PKG_VERSION").into(),
+            process: v["process"].as_u64().and_then(|n| u8::try_from(n).ok())?,
+            photo: PhotoFile {
+                file: file_name(&text(&p["file"])),
+                sha256: text(&p["sha256"]),
+                width: size("width")?,
+                height: size("height")?,
+                facts: Manifest::facts_from(&p["facts"]),
+            },
+            files: list(&v["files"])
+                .iter()
+                .map(|f| LookFile {
+                    file: file_name(&text(&f["file"])),
+                    sha256: text(&f["sha256"]),
+                })
+                .collect(),
+            heal: list(&v["heal"]).iter().map(spot).collect::<Option<_>>()?,
+            geometry: geometry::plain(&geometry),
+            look: v["look"].as_object()?.clone(),
+            masks: list(&v["masks"]).iter().map(mask).collect::<Option<_>>()?,
+            output: Output {
+                file: file_name(&text(&t["file"])),
+                format: text(&t["format"]),
+                quality: t["quality"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(100),
+                colours: text(&t["colours"]),
+                bits: t["bits"].as_u64().and_then(|n| u8::try_from(n).ok())?,
+                keep: text(&t["keep"]),
+                sha256: text(&t["sha256"]),
+                pixels: text(&t["pixels"]),
+            },
+        })
+    }
+
     /// Whether both make the same picture: a setting that is not there is 0.
     pub fn same_look(&self, o: &Manifest) -> bool {
         let mean = |l: &Map<String, Json>| -> Map<String, Json> {
@@ -267,6 +392,12 @@ impl Manifest {
             Some(m) if errors.is_empty() => Ok(m),
             _ => Err(errors),
         }
+    }
+}
+
+fn four(v: &mut Json) {
+    if let Some(n) = v.as_f64() {
+        *v = crate::formula::number_json(js::fixed(n, 4));
     }
 }
 

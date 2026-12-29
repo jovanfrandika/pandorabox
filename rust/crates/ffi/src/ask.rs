@@ -75,6 +75,14 @@ fn answer(q: &Json) -> Json {
         "path" => json!({ "text": engine::resolve_path(text(q, "from"), text(q, "to")) }),
         "write" => json!({ "text": engine::write(text(q, "name"), text(q, "description"), look) }),
         "writeMask" => json!({ "text": Shape::read(&q["shape"]).map(|s| engine::write_mask(text(q, "name"), &s, look)) }),
+        "writeManifest" => match engine::Manifest::write_json(&q["edit"]) {
+            Ok(t) => json!({ "text": t, "errors": [] }),
+            Err(e) => json!({ "text": null, "errors": problems(&e) }),
+        },
+        "readManifest" => match engine::Manifest::read(text(q, "text"), file(q)) {
+            Ok(m) => json!({ "manifest": m.json(), "errors": [] }),
+            Err(e) => json!({ "manifest": null, "errors": problems(&e) }),
+        },
         "shapeValue" => {
             let v = &q["value"];
             let part = match (v.as_f64(), v[0].as_f64(), v[1].as_f64()) {
