@@ -153,7 +153,8 @@ pub fn update(text: &str, changes: &Json, file: &str, load: Load, values: &Json,
     let run = |t: &str| {
         let p = compile(t, file, load).ok()?;
         let r = p.render(values, photo);
-        r.look.is_some().then_some((p.kind == Kind::Mask, p.process, r))
+        // The sliders are not about how the photo lies.
+        (r.look.is_some() && p.kind != Kind::Geometry).then_some((p.kind == Kind::Mask, p.process, r))
     };
     let (mask, process, start): (bool, u8, Rendered) = run(text)?;
     let (look, shape) = (start.look?, start.shape);

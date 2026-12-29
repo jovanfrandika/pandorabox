@@ -26,6 +26,8 @@ pub struct Made {
     pub bytes: Vec<u8>,
     pub w: usize,
     pub h: usize,
+    /// Of the photo it was made from.
+    pub from: (usize, usize),
     pub colours: Space,
     /// Of the pixels before they are packed in a file.
     pub pixels: String,
@@ -43,13 +45,16 @@ pub fn read_photo(path: &str) -> Result<Vec<u8>, Stop> {
 pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, Stop>, s: &Settings) -> Result<(Made, Json), Stop> {
     let wrong = |e: String| Mistake(format!("{name}: {e}"));
     let mut p = pandora_photo::open_deep(photo).map_err(wrong)?;
-    let (w, h) = (p.w, p.h);
+    let (mut w, mut h) = (p.w, p.h);
+    let size = (w, h);
     let look = look(&Exif::facts(p.exif.as_ref(), w, h))?;
     let (bytes, colours, pixels) = if look["process"] == 2 {
         let colours = s.colours.unwrap_or(if p.space == Space::Srgb { Space::Srgb } else { Space::P3 });
         let read = pandora_draw::Look2::read(&look, w, h).map_err(Mistake)?;
         let photo = pandora_draw::Deep::new(w, h, p.space, std::mem::take(&mut p.rgba));
-        let px = pandora_draw::draw2(&photo, &read, colours);
+        let frame = pandora_draw::Frame::read(&look["geometry"], w, h);
+        let px = pandora_draw::draw_framed(&photo, &read, &frame, colours);
+        (w, h) = frame.out;
         drop(photo);
         let deep = s.bits == 16;
         let mut sum = Sha256::new();
@@ -76,7 +81,17 @@ pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, S
         let bytes = pandora_photo::save(w, h, px, s.format, s.quality, p.exif.as_ref(), s.keep).map_err(Mistake)?;
         (bytes, Space::Srgb, pixels)
     };
-    Ok((Made { bytes, w, h, colours, pixels }, look))
+    Ok((
+        Made {
+            bytes,
+            w,
+            h,
+            from: size,
+            colours,
+            pixels,
+        },
+        look,
+    ))
 }
 
 pub const KEEP: [(&str, Keep); 3] = [("nothing", Keep::Nothing), ("no-location", Keep::NoLocation), ("all", Keep::All)];

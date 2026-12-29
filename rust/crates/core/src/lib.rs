@@ -2,6 +2,7 @@
 //! come back as a list, each with a place in the text.
 mod apply;
 pub mod formula;
+mod geometry;
 pub mod js;
 pub mod manifest;
 mod names;
@@ -12,6 +13,7 @@ mod write;
 mod yaml;
 
 pub use apply::{apply, Applied, AppliedFile, AppliedMask, Input};
+pub use geometry::GEOMETRY;
 pub use manifest::Manifest;
 pub use names::{is_name, to_name};
 pub use preset::{compile, resolve_path, Def, Kind, Load, Part, Preset, Problem, Rendered, Shape, Type, API_VERSION, LIMITS};

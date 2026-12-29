@@ -118,15 +118,22 @@ pub fn apply(list: &[Input], photo: &Json) -> Applied {
             continue;
         }
         for id in p.sets() {
-            match id.strip_prefix("curves.") {
-                None => {
-                    look.insert(id.clone(), own[&id].clone());
+            if let Some(g) = id.strip_prefix("geometry.") {
+                if !look.contains_key("geometry") {
+                    look.insert("geometry".into(), json!({}));
                 }
-                Some(c) => {
-                    if look["curves"].is_null() {
-                        look.insert("curves".into(), straight().into());
+                look["geometry"][g] = own["geometry"][g].clone();
+            } else {
+                match id.strip_prefix("curves.") {
+                    None => {
+                        look.insert(id.clone(), own[&id].clone());
                     }
-                    look["curves"][c] = own["curves"][c].clone();
+                    Some(c) => {
+                        if look["curves"].is_null() {
+                            look.insert("curves".into(), straight().into());
+                        }
+                        look["curves"][c] = own["curves"][c].clone();
+                    }
                 }
             }
             match from.iter_mut().find(|(k, _)| *k == id) {

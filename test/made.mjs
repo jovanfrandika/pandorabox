@@ -40,20 +40,29 @@ look:
     rgb: [[0, 0.03], [0.5, 0.52], [1, 0.98]]
     blue: [[0, 0.05], [1, 1]]
 `, 'busy');
+const GEOMETRY = file(`turn: 90
+flip: { horizontal: true }
+straighten: 3.5
+perspective: { vertical: 20, horizontal: -10 }
+crop: { from: [5%, 10%], to: [90%, 85%] }
+longSide: 200
+`, 'lie', 'Geometry');
 export const MADE = {
   'busy-p3': { photo: `${app}/phone.jpg`, files: ['BUSY', 'examples/masks/cold-shadows.yaml', 'examples/masks/spotlight.yaml'], out: 'a.jpg' },
   'busy-srgb-16': { photo: `${app}/picture.png`, files: ['BUSY'], out: 'a.png', more: ['--bits', '16'] },
   'from-p3-to-srgb': { photo: `${app}/phone.jpg`, files: ['BUSY'], out: 'a.png', more: ['--colours', 'srgb'] },
+  geometry: { photo: `${app}/phone.jpg`, files: ['BUSY', 'GEOMETRY', 'examples/masks/spotlight.yaml'], out: 'a.jpg' },
   'old-process': { photo: `${app}/picture.png`, files: ['examples/night-street.yaml', 'examples/masks/darken-sky.yaml'], out: 'a.jpg', more: ['--quality', '80'] },
 };
 
 if (process.argv.includes('--write')) {
-  const own = mkdtempSync(join(tmpdir(), 'pandorabox-')), busy = join(own, 'busy.yaml');
-  writeFileSync(busy, BUSY);
+  const own = mkdtempSync(join(tmpdir(), 'pandorabox-')), made = { BUSY: join(own, 'busy.yaml'), GEOMETRY: join(own, 'geometry.yaml') };
+  writeFileSync(made.BUSY, BUSY);
+  writeFileSync(made.GEOMETRY, GEOMETRY);
   for (const [name, { photo, files, out, more = [] }] of Object.entries(MADE)) {
     const to = join(root, `test/made/${name}.yaml`), picture = join(own, out);
     rmSync(to, { force: true });
-    const r = spawnSync(bin, ['apply', photo, ...files.map((f) => (f === 'BUSY' ? busy : f)), '-o', picture, ...more, '--manifest', to], { cwd: root, encoding: 'utf8' });
+    const r = spawnSync(bin, ['apply', photo, ...files.map((f) => made[f] ?? f), '-o', picture, ...more, '--manifest', to], { cwd: root, encoding: 'utf8' });
     if (r.status) throw new Error(`${name}: ${r.stderr}`);
     rmSync(picture);
   }

@@ -11,13 +11,19 @@ function inRange(look) {
   for (const c of look.curves ? Object.values(CURVES) : []) assert.ok(look.curves[c].length >= 2 && look.curves[c].flat().every((v) => v >= 0 && v <= 1));
 }
 
+function lies({ crop = [0, 0, 100, 100], turn = 0, straighten = 0, perspectiveVertical: v = 0, perspectiveHorizontal: h = 0, longSide = 0 }) {
+  assert.ok([0, 90, 180, 270].includes(turn) && Math.abs(straighten) <= 45 && Math.abs(v) <= 100 && Math.abs(h) <= 100, 'turned');
+  assert.ok(crop.length === 4 && crop.every((n) => n >= 0 && n <= 100) && crop[0] < crop[2] && crop[1] < crop[3], `crop ${crop}`);
+  assert.ok(Number.isInteger(longSide) && longSide >= 0 && longSide <= 65535, 'long side');
+}
+
 let runs = 0, fine = 0, text = '', slowest = 0;
 try {
   assert.ok(FUNCTIONS.length);
   while (Date.now() < END) {
     const file = pick(files);
-    const masked = texts[file].includes('kind: Mask');
-    if (masked || r() < 0.6) text = damaged(texts[file], tools);
+    const masked = texts[file].includes('kind: Mask'), lying = texts[file].includes('kind: Geometry');
+    if (masked || lying || r() < 0.6) text = damaged(texts[file], tools);
     else { text = built(tools); assert.deepEqual(compile(text).errors, [], 'a right formula was refused'); }
     const start = performance.now(), { preset, errors } = compile(text, { file, load }), facts = photo(tools);
     assert.equal(!preset, errors.length > 0);
@@ -33,7 +39,8 @@ try {
     if (both.look && masked) assert.ok(both.masks.length && both.files[1].look.exposure === both.masks.at(-1).look.exposure);
     else if (both.look) {
       inRange(both.look);
-      if (!both.masks.length) for (const { key } of SETTINGS) assert.equal(both.look[key], both.files[preset.sets.includes(key) ? 1 : 0].look[key], `applied ${key}`);
+      if (both.look.geometry) lies(both.look.geometry);
+      if (!both.masks.length && ![file, under].some((f) => texts[f].includes('kind: Geometry'))) for (const { key } of SETTINGS) assert.equal(both.look[key], both.files[preset.sets.includes(key) ? 1 : 0].look[key], `applied ${key}`);
     }
     if (out?.shape) {
       fine++;
@@ -45,6 +52,10 @@ try {
       const k = pick(Object.keys(parts)), p = SHAPES[type][k], n = () => Number((p.min + r() * (Math.min(p.max, 200) - p.min)).toFixed(2)), v = p.pair ? [n(), n()] : n();
       const next = update(text, { exposure: 7, shape: { ...s, [k]: v } }, { file, load, photo: facts });
       if (next !== null) { const now = compile(next, { file, load }).preset.render({ photo: facts }); assert.equal(now.look.exposure, 7); assert.ok(near(now.shape[k], v), `moved ${k}`); }
+    } else if (out?.look?.geometry) {
+      fine++;
+      lies(out.look.geometry);
+      assert.equal(update(text, { exposure: 7 }, { file, load, photo: facts }), null);
     } else if (out?.look) {
       fine++;
       inRange(out.look);

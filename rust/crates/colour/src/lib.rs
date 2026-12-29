@@ -18,6 +18,9 @@ pub fn pow(x: f32, y: f32) -> f32 {
 pub fn power(x: f64, y: f64) -> f64 {
     libm::pow(x, y)
 }
+pub fn sin_cos(x: f64) -> (f64, f64) {
+    libm::sincos(x)
+}
 pub fn cbrt(x: f32) -> f32 {
     libm::cbrtf(x)
 }

@@ -1,6 +1,7 @@
 //! Reads a Pandora file, and the ones it extends, into a preset that can be
 //! rendered for a photo.
 use crate::formula::{self, compile_formula, number_json, suggest, Facts, Scope, Val};
+use crate::geometry::{Kind as Geo, CORNERS, GEOMETRY, SMALLEST};
 use crate::js;
 use crate::names::{is_name, to_name};
 use crate::settings::{mask_settings, settings, shapes, ShapePart, CURVES, PHOTO, SHAPE_NAMES};
@@ -93,18 +94,23 @@ impl Type {
 pub enum Kind {
     Preset,
     Mask,
+    /// How the photo is turned, cropped and made smaller.
+    Geometry,
 }
 impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::Preset, Kind::Mask, Kind::Geometry];
     pub fn name(self) -> &'static str {
         match self {
             Kind::Preset => "Preset",
             Kind::Mask => "Mask",
+            Kind::Geometry => "Geometry",
         }
     }
     fn small(self) -> &'static str {
         match self {
             Kind::Preset => "preset",
             Kind::Mask => "mask",
+            Kind::Geometry => "geometry",
         }
     }
 }
@@ -175,6 +181,8 @@ struct Amount {
 enum Run {
     Is(f64),
     Formula(Box<formula::Node>),
+    /// Yes is 1.
+    Test(Box<formula::Node>),
 }
 #[derive(Debug, Clone)]
 struct Curve {
@@ -215,6 +223,8 @@ pub struct Preset {
     pub at: (usize, usize),
     settings: Named<Amount>,
     curves: Named<Curve>,
+    /// By name; a crop has four numbers.
+    geometry: Named<(Vec<Amount>, Place)>,
     shape: ShapeParts,
 }
 
@@ -645,6 +655,82 @@ impl Reader<'_> {
         }
     }
 
+    /// true, false, or a formula that says so.
+    fn test(&mut self, node: &Node, scope: &Scope, what: &str) -> Option<Amount> {
+        let place = self.src.place(node.at);
+        if let Y::Is(Val::YesNo(b)) = node.kind {
+            return Some(Amount {
+                run: Run::Is(f64::from(u8::from(b))),
+                place,
+            });
+        }
+        let wrong = match node.text().filter(|t| t.starts_with('=')).map(|t| compile_formula(&t[1..], scope)) {
+            Some(Ok(f)) if f.kind == Type::YesNo && !f.maybe => {
+                return Some(Amount {
+                    run: Run::Test(Box::new(f)),
+                    place,
+                })
+            }
+            Some(Ok(f)) if f.maybe => "The photo may not say this. Add a fallback, like (photo.raw ?? false).".into(),
+            Some(Err(e)) => e.message,
+            _ => format!("{what} is true or false, or a formula that says so, like = photo.width > photo.height."),
+        };
+        self.report(wrong, node.at);
+        None
+    }
+
+    /// How the photo is turned, cropped and made smaller.
+    fn geometry(&mut self, spec: &[Entry], scope: &Scope, preset: &mut Preset) {
+        for (name, v) in spec.iter().map(|(n, v, _)| (n, *v)) {
+            let parts: Vec<_> = GEOMETRY.iter().filter(|g| g.0[0] == name).collect();
+            if parts.is_empty() || v.is_null() {
+                continue; // extends, values
+            }
+            let found: Vec<(String, &Node)> = if parts[0].0.len() == 1 {
+                vec![(name.clone(), v)]
+            } else {
+                let inside: Vec<&str> = parts.iter().map(|p| p.0[1]).collect();
+                let list = self.entries(Some(v), Some(&inside), &format!("\"{name}\""));
+                list.into_iter().map(|(n, v, _)| (format!("{name}.{n}"), v)).collect()
+            };
+            for (id, v) in found {
+                let Some((_, key, kind)) = parts.iter().find(|p| p.0.join(".") == id) else {
+                    continue;
+                };
+                let what = format!("\"{id}\"");
+                let amounts = match kind {
+                    Geo::Number(min, max) => self.amount(v, scope, *min, *max, &what).map(|a| vec![a]),
+                    Geo::YesNo => self.test(v, scope, &what).map(|a| vec![a]),
+                    Geo::Crop => self.crop(v, scope),
+                };
+                if let Some(a) = amounts {
+                    preset.geometry.set(key, (a, self.src.place(v.at)));
+                }
+            }
+        }
+    }
+    fn crop(&mut self, node: &Node, scope: &Scope) -> Option<Vec<Amount>> {
+        let before = self.errors.len();
+        let given = self.entries(Some(node), Some(&["from", "to"]), "\"crop\"");
+        let mut out = vec![];
+        for p in &CORNERS {
+            let Some(v) = get(&given, p.name) else {
+                let own = p.default.unwrap_or_default();
+                out.extend(own.map(|v| Amount {
+                    run: Run::Is(v),
+                    place: self.src.place(node.at),
+                }));
+                continue;
+            };
+            let what = format!("\"{}\"", p.name);
+            match v.seq() {
+                Some([x, y]) => out.extend([x, y].into_iter().filter_map(|n| self.percent(n, scope, p, &what))),
+                _ => self.report(format!("{what} is a corner: across and down, like [10%, 5%]."), v.at),
+            }
+        }
+        (self.errors.len() == before).then_some(out)
+    }
+
     /// The shape of a mask, and which side of it.
     fn area(&mut self, spec: &[Entry], scope: &Scope, out: &mut ShapeParts) {
         let given: Vec<(&'static str, &Node)> = SHAPE_NAMES.into_iter().filter_map(|t| get(spec, t).map(|n| (t, n))).collect();
@@ -725,8 +811,11 @@ impl Reading<'_> {
         }
         let top = r.entries(src.root.as_ref(), Some(&["apiVersion", "kind", "metadata", "spec"]), "A Pandora file");
         let said = get(&top, "kind");
-        let Some(own) = [Kind::Preset, Kind::Mask].into_iter().find(|k| said.and_then(Node::text) == Some(k.name())) else {
-            r.report("The second line is \"kind: Preset\" or \"kind: Mask\".", said.map_or(0, |v| v.at));
+        let Some(own) = Kind::ALL.into_iter().find(|k| said.and_then(Node::text) == Some(k.name())) else {
+            r.report(
+                "The second line is \"kind: Preset\", \"kind: Mask\" or \"kind: Geometry\".",
+                said.map_or(0, |v| v.at),
+            );
             return;
         };
         let kind = *self.kind.get_or_insert(own);
@@ -737,12 +826,12 @@ impl Reading<'_> {
             return;
         }
         let meta = r.entries(get(&top, "metadata"), Some(&["name", "description"]), "\"metadata\"");
-        let inside: &[&str] = if kind == Kind::Mask {
-            &["process", "extends", "values", "linear", "radial", "invert", "look"]
-        } else {
-            &["process", "extends", "values", "look"]
+        let inside = match kind {
+            Kind::Mask => vec!["process", "extends", "values", "linear", "radial", "invert", "look"],
+            Kind::Preset => vec!["process", "extends", "values", "look"],
+            Kind::Geometry => ["extends", "values"].into_iter().chain(geometry_names()).collect(),
         };
-        let spec = r.entries(get(&top, "spec"), Some(inside), &format!("The spec of a {}", kind.small()));
+        let spec = r.entries(get(&top, "spec"), Some(&inside), &format!("The spec of a {}", kind.small()));
 
         if let Some(node) = get(&spec, "extends").filter(|n| !n.is_null()) {
             let Some(to) = node.text().and_then(|t| resolve_path(path, t)) else {
@@ -772,6 +861,9 @@ impl Reading<'_> {
         }
         let p = &mut self.preset;
         p.kind = kind;
+        if kind == Kind::Geometry {
+            p.process = p.process.max(2); // the first way of drawing cannot do it
+        }
         if let Some(n) = get(&spec, "process").filter(|n| !n.is_null()) {
             r.process(n, &mut p.process);
         }
@@ -797,6 +889,10 @@ impl Reading<'_> {
             values: p.values.iter().map(|d| (d.key.clone(), d.kind.in_formula())).collect(),
             photo: PHOTO.iter().map(|(k, t)| ((*k).into(), *t)).collect(),
         };
+        if kind == Kind::Geometry {
+            r.geometry(&spec, &scope, p);
+            return;
+        }
         r.look(get(&spec, "look"), &scope, p, "");
         if kind == Kind::Preset {
             return;
@@ -823,11 +919,26 @@ impl Reading<'_> {
     }
 }
 
+fn geometry_names() -> Vec<&'static str> {
+    let mut names: Vec<&str> = GEOMETRY.iter().map(|g| g.0[0]).collect();
+    names.dedup();
+    names
+}
+
 /// The look of a manifest, or one of its masks: only numbers, no formulas.
 pub(crate) fn finished(r: &mut Reader, spec: &[Entry], kind: Kind, process: u8) -> Option<Rendered> {
     let mut p = Preset { kind, process, ..empty() };
     let (scope, before) = (Scope { values: vec![], photo: vec![] }, r.errors.len());
     r.look(get(spec, "look"), &scope, &mut p, "");
+    if kind == Kind::Preset {
+        if let Some(node) = get(spec, "geometry").filter(|n| !n.is_null()) {
+            if process < 2 {
+                r.report("\"geometry\" needs \"process: 2\".", node.at);
+            }
+            let list = r.entries(Some(node), Some(&geometry_names()), "\"geometry\"");
+            r.geometry(&list, &scope, &mut p);
+        }
+    }
     if kind == Kind::Mask {
         r.area(spec, &scope, &mut p.shape);
         let whole = p
@@ -872,6 +983,7 @@ fn empty() -> Preset {
         at: (1, 1),
         settings: Named(vec![]),
         curves: Named(vec![]),
+        geometry: Named(vec![]),
         shape: ShapeParts {
             kind: None,
             parts: Named(vec![]),
@@ -893,6 +1005,7 @@ impl Preset {
             .iter()
             .map(|(k, _)| k.clone())
             .chain(self.curves.0.iter().map(|(k, _)| format!("curves.{k}")))
+            .chain(self.geometry.0.iter().map(|(k, _)| format!("geometry.{k}")))
             .collect()
     }
 
@@ -927,6 +1040,7 @@ impl Preset {
             let v = match &a.run {
                 Run::Is(v) => *v,
                 Run::Formula(f) => f.number(&facts),
+                Run::Test(f) => f64::from(u8::from(f.run(&facts) == Some(Val::YesNo(true)))),
             };
             if v.is_finite() {
                 return v.clamp(min, max);
@@ -940,7 +1054,12 @@ impl Preset {
         if self.process > 1 {
             look.insert("process".into(), self.process.into());
         }
-        for s in if mask { mask_settings(self.process) } else { settings() } {
+        let known = match self.kind {
+            Kind::Preset => settings(),
+            Kind::Mask => mask_settings(self.process),
+            Kind::Geometry => &[],
+        };
+        for s in known {
             let v = self.settings.get(&s.key).map_or(0.0, |a| js::round(number(a, s.min, s.max)));
             look.insert(s.key.clone(), number_json(v));
         }
@@ -960,8 +1079,38 @@ impl Preset {
             }
             curves.insert(channel.clone(), points_json(&points));
         }
-        if !mask || self.process > 1 {
+        if self.kind == Kind::Preset || (mask && self.process > 1) {
             look.insert("curves".into(), if curves.is_empty() { Json::Null } else { curves.into() });
+        }
+        let mut geometry = Map::new();
+        for (key, (amounts, place)) in &self.geometry.0 {
+            let Some((.., kind)) = GEOMETRY.iter().find(|g| g.1 == key) else { continue };
+            let (min, max) = match kind {
+                Geo::Number(a, b) => (*a, *b),
+                _ => (0.0, 100.0),
+            };
+            let got: Vec<f64> = amounts.iter().map(|a| js::fixed(number(a, min, max), 4)).collect();
+            let v = match kind {
+                Geo::YesNo => (got[0] != 0.0).into(),
+                Geo::Crop => {
+                    if got[2] - got[0] < SMALLEST || got[3] - got[1] < SMALLEST {
+                        late.push(place.problem("A crop goes from its top left corner to its bottom right one."));
+                    }
+                    got.into_iter().map(number_json).collect()
+                }
+                Geo::Number(..) if key == "turn" => {
+                    if got[0] % 90.0 != 0.0 {
+                        late.push(place.problem("\"turn\" is 0, 90, 180 or 270. For a little, use \"straighten\"."));
+                    }
+                    number_json(got[0].rem_euclid(360.0))
+                }
+                Geo::Number(..) if key == "longSide" => number_json(got[0].round()),
+                Geo::Number(..) => number_json(got[0]),
+            };
+            geometry.insert(key.clone(), v);
+        }
+        if self.kind == Kind::Geometry || !geometry.is_empty() {
+            look.insert("geometry".into(), geometry.into());
         }
         if let Some(kind) = self.shape.kind.filter(|_| mask) {
             let mut parts = vec![];
