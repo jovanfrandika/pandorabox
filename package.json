@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "The engine for Pandora files: photo presets in YAML, with values and formulas.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/spelvia/pandorabox.git"
@@ -16,6 +16,7 @@
     "./examples/*": "./examples/*"
   },
   "files": [
+    "NOTICE",
     "docs",
     "examples",
     "rust/engine.js",
