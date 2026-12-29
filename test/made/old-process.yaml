@@ -3,7 +3,7 @@ kind: Edit
 metadata:
   name: picture
 spec:
-  engine: "0.14.0"
+  engine: "0.15.0"
   process: 1
   photo:
     file: "picture.png"

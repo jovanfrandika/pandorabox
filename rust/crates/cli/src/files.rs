@@ -3,8 +3,10 @@
 //! is refused.
 use crate::Stop;
 use pandora_core::LIMITS;
+use pandora_photo::is_photo;
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -23,6 +25,22 @@ fn read(root: &Path, path: &str) -> Option<String> {
     fs::read(full).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
+/// The first bytes of a photo that can hold a manifest: all of it, up to the largest a photo
+/// can be. None when it is not one.
+pub fn photo(path: &str) -> Option<Vec<u8>> {
+    let mut file = fs::File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = vec![];
+    file.by_ref().take(12).read_to_end(&mut bytes).ok()?;
+    if !is_photo(&bytes) {
+        return None;
+    }
+    file.take(pandora_photo::MAX_BYTES).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 impl File {
     pub fn load(&self, path: &str) -> Option<String> {
         read(&self.root, path)
@@ -31,6 +49,11 @@ impl File {
 
 pub fn open(path: &str) -> Result<File, Stop> {
     let real = fs::canonicalize(path).map_err(|_| Stop::Usage(format!("Cannot find {path}")))?;
+    if photo(path).is_some() {
+        return Err(Stop::Usage(format!(
+            "{path} is a photo, not a Pandora file. If it holds a manifest, use: pandorabox reproduce {path} <the original photo>"
+        )));
+    }
     let here = std::env::current_dir().and_then(fs::canonicalize).unwrap_or_default();
     let root = if here.as_os_str().is_empty() || !real.starts_with(&here) {
         real.parent().unwrap_or(&here).to_path_buf()
