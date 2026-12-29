@@ -25,10 +25,11 @@ fn usage() -> String {
   pandorabox apply <photo> <file>... -o <new photo>
                                    Use Pandora files on a photo
   pandorabox reproduce <manifest> <photo> [-o <new photo>] [--manifest <new file>]
-                                   Make a photo again, and see if it is the same
+                                   Make a photo again, and see if it is the same. The
+                                   manifest is a file, or a finished photo that holds one
   pandorabox run <pipeline> <photo> -o <folder>
                                    Make every picture of a pipeline
-  pandorabox check <file>...       Look for mistakes
+  pandorabox check <file>...       Look for mistakes, also in the manifest a photo holds
   pandorabox values <file>         List the values you can change
   pandorabox render <file>...      Print the finished settings as JSON
 
@@ -53,6 +54,9 @@ For apply:
   --bits <8|16>                    16 for a PNG with all detail. Needs process 2
   --manifest <new file>            Write down how the photo was made, for reproduce
                                    (reproduce writes it again, with what came out)
+
+For apply, run and reproduce:
+  --store-manifest                 Store how it was made in the new photo itself
 
 With several files, a later one replaces the settings of the ones before it, and
 --set needs the name of the preset or mask: --set film.strength=30
@@ -114,6 +118,7 @@ struct Args {
     manifest: Option<String>,
     only: Vec<String>,
     manifests: bool,
+    store: bool,
 }
 
 fn read_args(command: &str, list: &[String]) -> Res<Args> {
@@ -136,6 +141,7 @@ fn read_args(command: &str, list: &[String]) -> Res<Args> {
             "--long-side" if render => a.long_side = Some(next()?),
             "--only" if run => a.only.push(next()?),
             "--manifests" if run => a.manifests = true,
+            "--store-manifest" if output => a.store = true,
             "--manifest" if manifest => a.manifest = Some(next()?),
             "--" => a.names.extend(i.by_ref().cloned()),
             _ if arg.starts_with('-') && arg.len() > 1 => return Err(Usage(format!("Unknown option {arg}"))),
@@ -283,11 +289,18 @@ fn apply(a: &Args) -> Res<()> {
         },
         &s,
     )?;
-    fs::write(output, &made.bytes).map_err(|e| Mistake(format!("Cannot write {output}: {e}")))?;
+    let mut m = if a.store || a.manifest.is_some() {
+        Some(describe_edit(photo, &bytes, &files, look, &facts, manifest::output(output, &s, &made), &made))
+    } else {
+        None
+    };
+    let file = m.as_ref().filter(|_| a.store).map(|m| manifest::store(&made, m)).transpose()?;
+    let file = file.as_ref().unwrap_or(&made.bytes);
+    fs::write(output, file).map_err(|e| Mistake(format!("Cannot write {output}: {e}")))?;
     println!("{}: {} x {}, {:.1} s", safe(output), made.w, made.h, start.elapsed().as_secs_f32());
-    if let Some(to) = &a.manifest {
-        let m = describe_edit(photo, &bytes, &files, look, &facts, manifest::output(output, &s, &made), &made)?;
-        fs::write(to, m).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
+    if let (Some(to), Some(m)) = (&a.manifest, &mut m) {
+        m.output.sha256 = sha256(file);
+        fs::write(to, manifest::summary(m)?).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
         println!("{}: how it was made", safe(to));
     }
     Ok(())
@@ -303,7 +316,7 @@ fn not_over(output: &str, names: &[String]) -> Res<()> {
     Ok(())
 }
 
-fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &Json, output: engine::manifest::Output, made: &manifest::Made) -> Res<String> {
+fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &Json, output: engine::manifest::Output, made: &manifest::Made) -> Manifest {
     let process = look["process"].as_u64().unwrap_or(1) as u8;
     let masks = look["masks"].as_array().into_iter().flatten().filter_map(|m| {
         Some((
@@ -313,7 +326,7 @@ fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &
         ))
     });
     let name = file_name(photo);
-    let m = Manifest {
+    Manifest {
         name: engine::to_name(name.rsplit_once('.').map_or(&name, |n| n.0)),
         engine: env!("CARGO_PKG_VERSION").into(),
         process,
@@ -337,13 +350,16 @@ fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &
         look: look.as_object().cloned().unwrap_or_default(),
         jobs: vec![],
         output,
-    };
-    manifest::summary(&m)
+    }
 }
 
 fn describe(a: &Args, values: bool) -> Res<()> {
     let mut failed = false;
     for name in &a.names {
+        if let Some(photo) = files::photo(name).filter(|_| !values) {
+            failed |= !manifest::check(name, &photo);
+            continue;
+        }
         let f = open(name)?;
         if engine::is_pipeline(&f.text) {
             match engine::Pipeline::read(&f.text, &f.name, &|p| f.load(p)) {
@@ -433,7 +449,10 @@ fn run(args: &[String]) -> Res<()> {
                 if let Some(to) = &a.manifest {
                     manifest::free(to, a.output.as_deref())?;
                 }
-                manifest::reproduce(m, photo, a.output.as_deref(), a.manifest.as_deref())
+                if a.store && a.output.is_none() {
+                    return Err(Usage("Say where the photo with the manifest goes, like: -o new.jpg".into()));
+                }
+                manifest::reproduce(m, photo, a.output.as_deref(), a.manifest.as_deref(), a.store)
             }
             _ => Err(Usage(usage())),
         },
@@ -444,7 +463,7 @@ fn run(args: &[String]) -> Res<()> {
                     .as_deref()
                     .ok_or(Usage("Say which folder the new photos go in, like: -o finished".into()))?;
                 let said = assign(&a.photo, &engine::PHOTO.map(|(k, t)| (k.to_string(), t)))?;
-                run::run(pipeline, photo, to, &said.into(), &a.only, a.manifests)
+                run::run(pipeline, photo, to, &said.into(), &a.only, a.manifests, a.store)
             }
             _ => Err(Usage(usage())),
         },

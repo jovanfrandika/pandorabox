@@ -95,6 +95,14 @@ A [manifest](docs/reference.md#manifests) has everything that went into one pict
 and `reproduce` gives the same file, to the last byte, on any computer. CI checks
 that on Linux, Windows and macOS.
 
+A finished photo can [hold its manifest](docs/reference.md#stored-in-the-photo) itself, also
+one exported from Pandora in the browser:
+
+```sh
+rust/target/release/pandorabox apply photo.jpg examples/masks/cold-shadows.yaml -o new.jpg --store-manifest
+rust/target/release/pandorabox reproduce new.jpg photo.jpg
+```
+
 ## Use it in a program
 
 ```js

@@ -1,6 +1,6 @@
 {
   "name": "pandorabox",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "type": "module",
   "description": "The engine for Pandora files: photo presets in YAML, with values and formulas.",

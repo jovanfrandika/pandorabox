@@ -1,6 +1,6 @@
 //! run <pipeline> <photo>: every job once, and a file for every output.
 use crate::files::{open, safe, File};
-use crate::manifest::{find, pack, read_photo, sha256, summary, Made, Settings, COLOURS, FORMATS, KEEP};
+use crate::manifest::{find, pack, read_photo, sha256, store, summary, Made, Settings, COLOURS, FORMATS, KEEP};
 use crate::Stop::{self, Mistake, Usage};
 use crate::{show, whole_look};
 use pandora_colour::Space;
@@ -59,6 +59,8 @@ struct Run<'a> {
     photo: PhotoFile,
     /// Where the manifests go too.
     manifests: bool,
+    /// In the pictures themselves.
+    store: bool,
 }
 
 impl Run<'_> {
@@ -124,16 +126,24 @@ impl Run<'_> {
         let (w, h, px) = draw(&here.input, here.size, here.look.as_ref().unwrap_or(&nothing()), colours)?;
         let (w, h, px) = pandora_draw::smaller(px, w, h, o.long_side as usize);
         let made = pack(w, h, px, colours, &s, self.exif.as_ref())?;
-        fs::write(path, &made.bytes).map_err(|e| Mistake(format!("Cannot write {path}: {e}")))?;
+        let mut m = if self.manifests || self.store {
+            Some(self.manifest(here, o, path, &s, &made))
+        } else {
+            None
+        };
+        let file = m.as_ref().filter(|_| self.store).map(|m| store(&made, m)).transpose()?;
+        let file = file.as_ref().unwrap_or(&made.bytes);
+        fs::write(path, file).map_err(|e| Mistake(format!("Cannot write {path}: {e}")))?;
         println!("{}: {w} x {h}, {:.1} s", safe(path), start.elapsed().as_secs_f32());
-        if self.manifests {
+        if let Some(m) = m.as_mut().filter(|_| self.manifests) {
+            m.output.sha256 = sha256(file);
             let to = manifest_for(path);
-            fs::write(&to, self.manifest(here, o, path, &s, &made)?).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
+            fs::write(&to, summary(m)?).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
         }
         Ok(())
     }
 
-    fn manifest(&self, here: &Here, o: &Out, path: &str, s: &Settings, made: &Made) -> Result<String, Stop> {
+    fn manifest(&self, here: &Here, o: &Out, path: &str, s: &Settings, made: &Made) -> Manifest {
         let mut files = vec![LookFile {
             file: file_name(&self.file.name),
             sha256: sha256(self.file.text.as_bytes()),
@@ -157,7 +167,7 @@ impl Run<'_> {
         if jobs.is_empty() {
             jobs.push(Step::new("photo", &nothing()));
         }
-        summary(&Manifest {
+        Manifest {
             name: pandora_core::to_name(&format!("{}-{}", self.pipeline.name, o.name)),
             engine: env!("CARGO_PKG_VERSION").into(),
             process: 2,
@@ -172,7 +182,7 @@ impl Run<'_> {
                 long_side: o.long_side,
                 ..crate::manifest::output(path, s, made)
             },
-        })
+        }
     }
 }
 
@@ -181,7 +191,7 @@ fn manifest_for(path: &str) -> String {
 }
 
 /// said: --photo. only: names of jobs to look at, in place of the outputs.
-pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], manifests: bool) -> Result<(), Stop> {
+pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], manifests: bool, store: bool) -> Result<(), Stop> {
     let file = open(pipeline)?;
     let p = Pipeline::read(&file.text, &file.name, &|p| file.load(p)).map_err(|e| {
         e.iter().for_each(show);
@@ -239,6 +249,7 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
         facts,
         exif: open.exif.take(),
         manifests,
+        store,
         outputs,
     };
     let px = std::mem::take(&mut open.rgba);

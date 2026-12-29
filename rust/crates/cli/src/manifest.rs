@@ -1,6 +1,7 @@
 //! Making a picture, writing down how, and making the same one again.
+use crate::files::{self, safe};
 use crate::Stop::{self, Mistake, Usage};
-use crate::{files::safe, run::draw, show};
+use crate::{run::draw, show};
 use pandora_colour::Space;
 use pandora_core::manifest::{file_name, Manifest, Output};
 use pandora_core::LIMITS;
@@ -165,17 +166,65 @@ pub fn output(path: &str, s: &Settings, made: &Made) -> Output {
     }
 }
 
-/// reproduce <manifest> <photo> [-o <new photo>]: 0 only when it is the same
-/// picture, or when the manifest does not say what came out.
-pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&str>) -> Result<(), Stop> {
-    let small = fs::metadata(manifest).is_ok_and(|m| m.is_file() && m.len() <= LIMITS.manifest_size as u64);
-    let text = fs::read_to_string(manifest).ok().filter(|_| small);
+/// A finished picture with its manifest in it. That says as little about the photo as the
+/// picture does, and its `sha256` is of the file without it.
+pub fn store(made: &Made, m: &Manifest) -> Result<Vec<u8>, Stop> {
+    let mut m = m.clone();
+    m.output.sha256 = sha256(&made.bytes);
+    if m.output.keep == "nothing" {
+        m.photo.facts.clear();
+    }
+    put(made, &m.output.format, &summary(&m)?)
+}
+fn put(made: &Made, format: &str, text: &str) -> Result<Vec<u8>, Stop> {
+    let format = find(&FORMATS, format).ok_or(Mistake("This kind of file cannot hold a manifest.".into()))?;
+    pandora_photo::embed(&made.bytes, format, text, LIMITS.manifest_size).map_err(Mistake)
+}
+
+/// The text of a manifest, and the photo when it is in one.
+fn text_of(path: &str) -> Result<(String, Option<Vec<u8>>), Stop> {
+    if let Some(photo) = files::photo(path) {
+        let text = pandora_photo::manifest_in(&photo, LIMITS.manifest_size);
+        let text = text.ok_or_else(|| {
+            Mistake(format!(
+                "{path} holds no manifest. The first file is the finished photo, the second the original."
+            ))
+        })?;
+        return Ok((text, Some(photo)));
+    }
+    let small = fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= LIMITS.manifest_size as u64);
+    let text = fs::read_to_string(path).ok().filter(|_| small);
     let text = text.ok_or_else(|| {
         Usage(format!(
-            "Cannot read {manifest}. It must be a text file of at most {} KB.",
+            "Cannot read {path}. It must be a text file of at most {} KB, or a photo that holds a manifest.",
             LIMITS.manifest_size / 1024
         ))
     })?;
+    Ok((text, None))
+}
+
+/// check <photo>: looks at the manifest in it.
+pub fn check(path: &str, photo: &[u8]) -> bool {
+    let Some(text) = pandora_photo::manifest_in(photo, LIMITS.manifest_size) else {
+        eprintln!("{}: this photo holds no manifest", safe(path));
+        return false;
+    };
+    match Manifest::read(&text, &file_name(path)) {
+        Ok(m) => {
+            println!("{}: its manifest is fine. The original photo is {}", safe(path), safe(&m.photo.file));
+            true
+        }
+        Err(e) => {
+            e.iter().for_each(show);
+            false
+        }
+    }
+}
+
+/// reproduce <manifest, or a photo with one> <photo> [-o <new photo>]: 0 only when it is
+/// the same picture, or when the manifest does not say what came out.
+pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&str>, storing: bool) -> Result<(), Stop> {
+    let (text, held) = text_of(manifest)?;
     let mut m = Manifest::read(&text, &file_name(manifest)).map_err(|e| {
         e.iter().for_each(show);
         Mistake(String::new())
@@ -193,7 +242,7 @@ pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&s
             m.photo.file
         )));
     }
-    let o = m.output.clone();
+    let (o, engine) = (m.output.clone(), m.engine.clone());
     let (Some(format), Some(colours), Some(keep)) = (find(&FORMATS, &o.format), find(&COLOURS, &o.colours), find(&KEEP, &o.keep)) else {
         return Err(Mistake("This manifest is not complete.".into()));
     };
@@ -209,30 +258,45 @@ pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&s
     } else {
         make_jobs(photo, &bytes, &m, colours, &s)?
     };
+    let same_pixels = new || made.pixels == o.pixels;
+    m.engine = env!("CARGO_PKG_VERSION").into();
+    m.output = Output {
+        long_side: o.long_side,
+        ..self::output(to.filter(|_| new).unwrap_or(&o.file), &s, &made)
+    };
+    // The same picture gets the same words, so the whole file can be the same.
+    let file = match (&held, storing) {
+        (_, false) => None,
+        (Some(_), true) if !new && same_pixels => Some(put(&made, &o.format, &text)?),
+        _ => Some(store(&made, &m)?),
+    };
+    let file = file.as_ref().unwrap_or(&made.bytes);
     if let Some(to) = to {
-        fs::write(to, &made.bytes).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
+        fs::write(to, file).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
     }
-    if !new && made.pixels != o.pixels {
+    if !same_pixels {
         let own = env!("CARGO_PKG_VERSION");
-        let why = if m.engine == own {
+        let why = if engine == own {
             "Was the manifest changed?".to_string()
         } else {
-            format!("It was made with Pandorabox {}, this is {own}.", m.engine)
+            format!("It was made with Pandorabox {engine}, this is {own}.")
         };
         return Err(Mistake(format!("Not the same picture. {why}")));
     }
     let same = if new {
         "Made. There was nothing to compare it with."
-    } else if sha256(&made.bytes) == o.sha256 {
+    } else if held.as_ref().map_or_else(|| sha256(file) == o.sha256, |h| h == file) {
         "The same file, to the last byte."
+    } else if held.is_some() && sha256(&made.bytes) == o.sha256 {
+        "The same picture, and the same file but for the manifest in it."
     } else {
         "The same picture, pixel for pixel. The file around it differs."
     };
     println!("{}: {same}", safe(to.unwrap_or(photo)));
     if let Some(path) = again {
-        m.engine = env!("CARGO_PKG_VERSION").into();
         m.output = Output {
             long_side: o.long_side,
+            sha256: sha256(file),
             ..self::output(to.unwrap_or(&o.file), &s, &made)
         };
         fs::write(path, m.write()).map_err(|e| Mistake(format!("Cannot write {path}: {e}")))?;
