@@ -1,5 +1,5 @@
 //! What process 2 promises, measured on made-up pictures.
-use pandora_colour::{between, decode, encode, times, Space, Tables, V3};
+use pandora_colour::{between, decode, encode, keep_light, kept_light, times, Space, Tables, V3};
 use pandora_draw::{draw2, Deep, Look2};
 use serde_json::{json, Value};
 
@@ -201,10 +201,10 @@ fn a_curve_of_one_colour_leaves_the_others_alone() {
     assert!(c[0] > 0.98 && c[1] < 0.03, "{c:?}");
 }
 
-/// The same light as a RAW photo keeps it: gamma 2.2, and `gain` times darker.
+/// The same light as a RAW photo keeps it: with a curve of its own, and `gain` times darker.
 fn raw(gain: f32, look: Value, px: &[V3]) -> Vec<V3> {
     let own = px.iter().map(|c| {
-        let [r, g, b] = c.map(|v| ((v / gain).powf(1.0 / 2.2) * 65535.0 + 0.5) as u16);
+        let [r, g, b] = c.map(|v| (keep_light(f64::from(v / gain)) * 65535.0 + 0.5) as u16);
         [r, g, b, 65535]
     });
     let photo = Deep::new(px.len(), 1, Space::Wide, own.collect()).developed(Some(gain));
@@ -217,8 +217,8 @@ fn raw_photos_are_developed() {
     let greys: Vec<V3> = [0.0, 0.01, 0.05, 0.18, 0.5, 1.0].map(|v| [v; 3]).into();
     // Without room above white only the curve of a sensor is on it.
     for (own, out) in greys.iter().zip(raw(1.0, json!({}), &greys)) {
-        let g = encode(own[0]).powf(1.75);
-        let want = g + 0.35 * g * g * (1.0 - g);
+        let g = encode(own[0]).powf(1.33);
+        let want = g + 0.7 * g * (1.0 - g);
         assert!(out.iter().all(|v| (v - want).abs() < 0.002), "{own:?}: {out:?}, not {want}");
     }
     // A part of what is above white is seen, and less highlights brings back more.
@@ -231,6 +231,23 @@ fn raw_photos_are_developed() {
     let more = raw(1.0, json!({ "contrast": 50 }), &greys);
     let usual = raw(1.0, json!({}), &greys);
     assert!(more[2][0] < usual[2][0] && more[4][0] > usual[4][0], "{more:?} {usual:?}");
+}
+
+/// The numbers are from src/raw/light.js in the app.
+#[test]
+fn light_is_kept_as_in_the_app() {
+    for (light, kept) in [
+        (0.0, 0.0),
+        (0.001, 0.0857587),
+        (0.018_053_968, 0.3194830),
+        (0.02, 0.3342837),
+        (0.18, 0.6659433),
+        (0.5, 0.8533299),
+        (1.0, 1.0),
+    ] {
+        assert!((keep_light(light) - kept).abs() < 1e-6, "{light}: {}", keep_light(light));
+        assert!((f64::from(kept_light(kept as f32)) - light).abs() < 1e-6, "{kept}: {}", kept_light(kept as f32));
+    }
 }
 
 #[test]

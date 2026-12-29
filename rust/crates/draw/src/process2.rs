@@ -100,11 +100,11 @@ fn light_and_shade(x: f32, head: f32, highlights: f32, shadows: f32) -> f32 {
     highlights * h + shadows * s
 }
 
-/// The numbers of a sensor are flat. This curve was fitted to how macOS shows files
-/// from seven cameras. Each colour gets its own, as in a camera.
+/// Light from a sensor is flat. This curve was fitted to files from seven cameras: to how
+/// macOS shows them, and to the cameras' own JPEGs. Each colour gets its own, as in a camera.
 fn develop(v: f32) -> f32 {
-    let g = pow(encode(v.clamp(0.0, 1.0)), 1.75);
-    decode(g + 0.35 * g * g * (1.0 - g)) + v.min(0.0)
+    let g = pow(encode(v.clamp(0.0, 1.0)), 1.33);
+    decode(g + 0.7 * g * (1.0 - g)) + v.min(0.0)
 }
 /// The brightest colour becomes a and the darkest b. The third stays where it was
 /// between them, so a colour does not turn into another one.
@@ -332,8 +332,9 @@ impl Draw<'_> {
 
         // Light. A colour can be a little below 0 here, see Tone::colour.
         let gain = a.exposure * 2.0;
-        // What a RAW photo has above white comes back into view, for a part.
-        let head = gain.max(0.0) + self.photo.raw.map_or(0.0, |base| log2(base) * 0.6);
+        // Stops between the white of a screen and the brightest there is. For RAW that is
+        // where the sensor is full, so nothing it saw is cut off.
+        let head = gain.max(0.0) + self.photo.raw.map_or(0.0, log2);
         let mut ev = gain;
         if let Some(s) = &self.around {
             let (fine, wide) = (s.fine.sample(uv[0], uv[1]), s.coarse.sample(uv[0], uv[1]));

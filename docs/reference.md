@@ -272,9 +272,12 @@ is then false. Anywhere else a fallback is needed, and the checker tells you so:
 The command opens the RAW files of most cameras: DNG, CR2, CR3, NEF, ARW, RAF, RW2, ORF, PEF
 and more. `photo.raw` is true for them.
 
-- They start as they do in the app: with the white balance of the camera, upright, and
-  bright enough that 1% of the photo is white. What is brighter than that is kept:
-  less `highlights` or `exposure` brings it back.
+- They start as they do in the app: with the white balance of the camera, and upright.
+- With `process: 2` a photo that is exposed low starts brighter, but not as bright as one
+  that is exposed well. All that the sensor saw is there: less `highlights` brings out more
+  of what is nearly white.
+- With process 1 every photo starts so bright that 1% of it is white. What is brighter than
+  that is kept: less `highlights` or `exposure` brings it back.
 - With `process: 2` they keep all 16 bits and the wide colours a camera sees.
 - The app reads RAW with another program than the command does. The colours and the light are
   the same, but fine detail and noise differ a little from pixel to pixel.

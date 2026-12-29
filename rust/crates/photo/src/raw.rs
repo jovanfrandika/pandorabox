@@ -2,7 +2,7 @@
 //! file and works out the colours; the rest is what the app does after LibRaw.
 use crate::exif::Exif;
 use crate::open::{check, upright, DeepPicture, DAMAGED, MAX_PIXELS};
-use pandora_colour::{power, Space};
+use pandora_colour::{keep_light, kept_light, power, Space};
 use pandora_raw_facts::{Why, MAX_SENSOR};
 
 /// Whether a file starts like the photos of a camera's sensor do.
@@ -42,7 +42,7 @@ pub(crate) fn open(bytes: &[u8], space: Space) -> Result<Opened, String> {
     let original = (w, h);
     let (w, h, mut px) = fit(w, h, px);
     check(w, h)?;
-    let gain = store(&mut px);
+    let gain = store(&mut px, space);
     Ok(Opened::Picture(DeepPicture {
         w,
         h,
@@ -126,18 +126,28 @@ fn video(i: u16) -> u16 {
     (v * 65536.0) as u16
 }
 
-/// Light -> the numbers the app keeps. Back comes how much brighter the photo
-/// starts: until 1% of it is white.
+/// Light -> the numbers the app keeps. Back comes how much brighter the photo starts.
 ///
-/// The app asks LibRaw for plain light, but LibRaw does not follow the way it asks
-/// and puts the curve of BT.709 on it. Every RAW photo in the app was edited with
-/// that in it, and what process 1 and 2 do to RAW was fitted to it. So it belongs
-/// here too: without it no photo looks as it does in the app.
-fn store(px: &mut [[u16; 4]]) -> f32 {
-    let seen: Vec<u16> = (0..=65535).map(video).collect();
-    let curve = |v: u16, most: f64| (power(f64::from(v) / 65535.0, 1.0 / 2.2) * most + 0.5) as u16;
-    let kept: Vec<u16> = seen.iter().map(|v| curve(*v, 65535.0)).collect();
-    let step: Vec<u16> = seen.iter().map(|v| curve(*v, 1023.0)).collect();
+/// Process 1 brightens it until 1% of it is white, and what it calls light has the
+/// curve of video in it. LibRaw put that there in the app, every RAW photo was edited with
+/// it, and what process 1 does to RAW was fitted to it: without it no photo looks as it
+/// does in the app.
+///
+/// Process 2 knows what is light. A photo that is exposed low gets more, but not all of
+/// the difference, as cameras do.
+fn store(px: &mut [[u16; 4]], space: Space) -> f32 {
+    let light = space == Space::Wide;
+    let curve: Vec<f64> = (0..=65535)
+        .map(|v| {
+            if light {
+                keep_light(f64::from(v) / 65535.0)
+            } else {
+                power(f64::from(video(v)) / 65535.0, 1.0 / 2.2)
+            }
+        })
+        .collect();
+    let of = |most: f64| curve.iter().map(|v| (v * most + 0.5) as u16).collect::<Vec<_>>();
+    let (kept, step) = (of(65535.0), of(1023.0));
     let mut count = [0usize; 1024];
     for p in px.iter_mut() {
         count[usize::from(step[usize::from(p[0].max(p[1]).max(p[2]))])] += 1;
@@ -148,5 +158,10 @@ fn store(px: &mut [[u16; 4]]) -> f32 {
         left -= count[v] as f64;
         v -= 1;
     }
-    power(1023.0 / v as f64, 2.2).clamp(1.0, 8.0) as f32
+    if light {
+        let bright = f64::from(kept_light(v as f32 / 1023.0));
+        (1.25 * power(bright, -0.65)).min(12.0) as f32
+    } else {
+        power(1023.0 / v as f64, 2.2).clamp(1.0, 8.0) as f32
+    }
 }

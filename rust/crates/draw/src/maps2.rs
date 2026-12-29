@@ -1,10 +1,10 @@
 //! Process 2: the photo in the colours of its file, and its surroundings maps.
 use crate::maps::{box_min, ends, guided, js_round, lerp, shrink, Map};
 use half::f16;
-use pandora_colour::{between, decode, dot, log2, pow, times, Space, LUMA, V3};
+use pandora_colour::{between, decode, dot, kept_light, log2, times, Space, LUMA, V3};
 
 /// Upright pixels, 16 bits per colour with the sRGB curve, in the colours of `space`.
-/// Those of a RAW photo have gamma 2.2 instead, and are darker than the photo is.
+/// Those of a RAW photo have the curve of `keep_light` instead, and are darker than it is.
 pub struct Deep {
     pub w: usize,
     pub h: usize,
@@ -42,7 +42,7 @@ impl Deep {
     #[inline]
     pub(crate) fn light(&self, c: V3) -> V3 {
         match self.raw {
-            Some(gain) => c.map(|v| pow(v, 2.2) * gain),
+            Some(gain) => c.map(|v| kept_light(v) * gain),
             None => c.map(decode),
         }
     }

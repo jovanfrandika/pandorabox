@@ -287,8 +287,9 @@ fn raw_photos_start_as_in_the_app() {
     for (space, colours) in [(Space::Wide, wide), (Space::Srgb, narrow)] {
         let p = open_raw(&dng, space).unwrap();
         assert!((p.w, p.h) == (128, 64) && p.space == space && p.note.is_none());
-        // 1% of the picture is white with this: its brightest colour is 0.6.
-        assert!(p.raw.is_some_and(|g| (1.26..1.30).contains(&g)), "{:?}", p.raw);
+        // The brightest colour is 0.6. With process 1, 1% of the picture is white.
+        let start = if space == Space::Wide { 1.68..1.80 } else { 1.26..1.30 };
+        assert!(p.raw.is_some_and(|g| start.contains(&g)), "{:?}", p.raw);
         for (x, want) in std::iter::once(grey).chain(colours).chain([dark]).enumerate() {
             for (k, y) in [16, 48].into_iter().enumerate() {
                 let got = p.rgba[y * 128 + x * 16 + 8];
@@ -330,9 +331,17 @@ fn raw_photos_are_turned_upright() {
 
 #[test]
 fn a_dark_raw_photo_starts_brighter() {
-    let gain = |v: f64| open_deep(&Dng::new(64, 48, |_, _| [v; 3]).write()).unwrap().raw.unwrap();
+    let gain = |v: f64, space| open_raw(&Dng::new(64, 48, |_, _| [v; 3]).write(), space).unwrap().raw.unwrap();
     // Eight times is the most.
-    assert!(gain(0.98) < 1.05 && (1.5..3.0).contains(&gain(0.3)) && gain(0.0) == 8.0);
+    let old = |v| gain(v, Space::Srgb);
+    assert!(old(0.98) < 1.05 && (1.5..3.0).contains(&old(0.3)) && old(0.0) == 8.0);
+    // Process 2 does not make all photos as bright. Twelve times is the most.
+    let new = |v| gain(v, Space::Wide);
+    for v in [0.98, 0.5, 0.25, 0.05] {
+        let want = 1.25 * (v as f32).powf(-0.65);
+        assert!((new(v) / want - 1.0).abs() < 0.02, "{v}: {}, not {want}", new(v));
+    }
+    assert_eq!(new(0.0), 12.0);
 }
 
 #[test]
