@@ -1,0 +1,54 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: picture
+spec:
+  engine: "0.8.0"
+  process: 1
+  photo:
+    file: "picture.png"
+    sha256: "6191d0a5b87aac6bb3774d8500764fd3b3cdb4d1bd633e0fa99196bcb9b100af"
+    width: 240
+    height: 160
+  files: # where the look came from
+    - file: "night-street.yaml"
+      sha256: "eb7389933aa7da2af046bcc1fd6b16a194dfec00ffac2605365ba0a3858466e7"
+    - file: "darken-sky.yaml"
+      sha256: "eac13313b10c9fc57886d3873c59288d8d7cf8d7f09d539eb8ee0ac601ce06f6"
+  look:
+    contrast: 22
+    highlights: -25
+    saturation: -7
+    grain: 15
+    noise: 10
+    grading:
+      shadows:
+        hue: 215
+        strength: 40
+      highlights:
+        hue: 35
+        strength: 24
+    curves:
+      rgb:
+        - [0, 0.036]
+        - [0.25, 0.25]
+        - [0.75, 0.78]
+        - [1, 0.97]
+  masks:
+    - name: "darken-sky"
+      linear:
+        from: [50%, 0%]
+        to: [50%, 45%]
+      look:
+        exposure: -30
+        highlights: -30
+        saturation: 10
+  output:
+    file: "a.jpg"
+    format: jpeg
+    colours: srgb
+    bits: 8
+    keep: nothing
+    quality: 80
+    sha256: "5aa3446e19a8553950e39899ebc920ed3e2fb233cb986c7d249ec08ea1b3521f"
+    pixels: "f1a26cdea1f531639d57823211993251f5b70ab56506c08c287f4b64966f2f62"

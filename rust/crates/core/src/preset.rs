@@ -14,6 +14,9 @@ pub struct Limits {
     pub nesting: usize,
     pub files: usize,
     pub masks: usize,
+    /// With process 2.
+    pub more_files: usize,
+    pub more_masks: usize,
     pub extends: usize,
     pub values: usize,
     pub options: usize,
@@ -28,6 +31,8 @@ pub const LIMITS: Limits = Limits {
     nesting: 40,
     files: 20,
     masks: 8,
+    more_files: 40,
+    more_masks: 32,
     extends: 8,
     values: 50,
     options: 50,
@@ -203,6 +208,8 @@ pub struct Preset {
     pub kind: Kind,
     pub name: String,
     pub description: String,
+    /// How the photo is drawn: 1 when it does not say.
+    pub process: u8,
     pub values: Vec<Def>,
     /// Where its name is: line and column.
     pub at: (usize, usize),
@@ -226,6 +233,24 @@ pub enum Part {
 impl Shape {
     pub fn part(&self, name: &str) -> Option<Part> {
         self.parts.iter().find(|(n, _)| *n == name).map(|(_, p)| *p)
+    }
+    /// The other way around from `json`.
+    pub fn read(v: &Json) -> Option<Shape> {
+        let kind = SHAPE_NAMES.into_iter().find(|k| v["type"] == *k)?;
+        let part = |p: &ShapePart| {
+            let v = &v[p.name];
+            let part = if p.pair {
+                Part::Pair([v[0].as_f64()?, v[1].as_f64()?])
+            } else {
+                Part::One(v.as_f64()?)
+            };
+            Some((p.name, part))
+        };
+        Some(Shape {
+            kind,
+            parts: shapes(kind).iter().map(part).collect::<Option<_>>()?,
+            invert: v["invert"] == true,
+        })
     }
     pub fn json(&self) -> Json {
         let mut out = Map::new();
@@ -274,23 +299,27 @@ pub fn resolve_path(from: &str, to: &str) -> Option<String> {
     Some(parts.join("/")).filter(|p| !p.is_empty())
 }
 
-type Entry<'a> = (String, &'a Node, usize);
+pub(crate) type Entry<'a> = (String, &'a Node, usize);
+
+pub(crate) fn get<'n>(list: &[Entry<'n>], k: &str) -> Option<&'n Node> {
+    list.iter().rfind(|(n, ..)| n == k).map(|(_, v, _)| *v)
+}
 
 /// Reports problems in one file.
-struct Reader<'a> {
-    src: &'a Source,
-    errors: &'a mut Vec<Problem>,
+pub(crate) struct Reader<'a> {
+    pub(crate) src: &'a Source,
+    pub(crate) errors: &'a mut Vec<Problem>,
 }
 
 impl Reader<'_> {
-    fn report(&mut self, message: impl Into<String>, at: usize) {
+    pub(crate) fn report(&mut self, message: impl Into<String>, at: usize) {
         if self.errors.len() < LIMITS.errors {
             self.errors.push(self.src.place(at).problem(message));
         }
     }
 
     /// Name, value and place of each entry of a map; reports names not in `known`.
-    fn entries<'n>(&mut self, node: Option<&'n Node>, known: Option<&[&str]>, what: &str) -> Vec<Entry<'n>> {
+    pub(crate) fn entries<'n>(&mut self, node: Option<&'n Node>, known: Option<&[&str]>, what: &str) -> Vec<Entry<'n>> {
         let Some(node) = node.filter(|n| !n.is_null()) else { return vec![] };
         let Some(map) = node.map() else {
             self.report(format!("{what} needs settings inside it, one per line."), node.at);
@@ -313,7 +342,7 @@ impl Reader<'_> {
         out
     }
 
-    fn text(&mut self, node: Option<&Node>, what: &str, max: usize) -> String {
+    pub(crate) fn text(&mut self, node: Option<&Node>, what: &str, max: usize) -> String {
         let Some(node) = node.filter(|n| !n.is_null()) else { return String::new() };
         let v = match node.scalar() {
             Some(Val::Text(s)) => s.clone(),
@@ -578,6 +607,9 @@ impl Reader<'_> {
     }
 
     fn look(&mut self, node: Option<&Node>, scope: &Scope, preset: &mut Preset, path: &str) {
+        let mask = preset.kind == Kind::Mask;
+        let process = preset.process;
+        let settings = || if mask { mask_settings(process) } else { settings() };
         // What can be inside: the next part of every path that starts here.
         let depth = if path.is_empty() { 0 } else { path.split('.').count() };
         let mut known: Vec<&str> = vec![];
@@ -586,10 +618,16 @@ impl Reader<'_> {
                 known.push(s.path[depth]);
             }
         }
-        if path.is_empty() {
+        if path.is_empty() && (!mask || preset.process > 1) {
             known.push("curves");
         }
-        let what = if path.is_empty() { "\"look\"".into() } else { format!("\"{path}\"") };
+        let what = if path.is_empty() && mask {
+            "The look of a mask".into()
+        } else if path.is_empty() {
+            "\"look\"".into()
+        } else {
+            format!("\"{path}\"")
+        };
         for (name, v, _) in self.entries(node, Some(&known), &what) {
             if path.is_empty() && name == "curves" {
                 self.curves(v, scope, &mut preset.curves);
@@ -604,6 +642,29 @@ impl Reader<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// The shape of a mask, and which side of it.
+    fn area(&mut self, spec: &[Entry], scope: &Scope, out: &mut ShapeParts) {
+        let given: Vec<(&'static str, &Node)> = SHAPE_NAMES.into_iter().filter_map(|t| get(spec, t).map(|n| (t, n))).collect();
+        match given[..] {
+            [_, (_, second), ..] => self.report("A mask has one shape: \"linear\" or \"radial\".", second.at),
+            [(kind, node)] => self.shape(kind, node, scope, out),
+            [] => {}
+        }
+        if let Some(n) = get(spec, "invert").filter(|n| !n.is_null()) {
+            match n.kind {
+                Y::Is(Val::YesNo(b)) => out.invert = b,
+                _ => self.report("\"invert\" is true or false.", n.at),
+            }
+        }
+    }
+
+    pub(crate) fn process(&mut self, n: &Node, out: &mut u8) {
+        match n.number() {
+            Some(v) if v == 1.0 || v == 2.0 => *out = v as u8,
+            _ => self.report("\"process\" is 1 or 2. A higher one needs a newer Pandorabox.", n.at),
         }
     }
 
@@ -663,9 +724,6 @@ impl Reading<'_> {
             return;
         }
         let top = r.entries(src.root.as_ref(), Some(&["apiVersion", "kind", "metadata", "spec"]), "A Pandora file");
-        fn get<'n>(list: &[Entry<'n>], k: &str) -> Option<&'n Node> {
-            list.iter().rfind(|(n, ..)| n == k).map(|(_, v, _)| *v)
-        }
         let said = get(&top, "kind");
         let Some(own) = [Kind::Preset, Kind::Mask].into_iter().find(|k| said.and_then(Node::text) == Some(k.name())) else {
             r.report("The second line is \"kind: Preset\" or \"kind: Mask\".", said.map_or(0, |v| v.at));
@@ -680,9 +738,9 @@ impl Reading<'_> {
         }
         let meta = r.entries(get(&top, "metadata"), Some(&["name", "description"]), "\"metadata\"");
         let inside: &[&str] = if kind == Kind::Mask {
-            &["extends", "values", "linear", "radial", "invert", "look"]
+            &["process", "extends", "values", "linear", "radial", "invert", "look"]
         } else {
-            &["extends", "values", "look"]
+            &["process", "extends", "values", "look"]
         };
         let spec = r.entries(get(&top, "spec"), Some(inside), &format!("The spec of a {}", kind.small()));
 
@@ -714,6 +772,9 @@ impl Reading<'_> {
         }
         let p = &mut self.preset;
         p.kind = kind;
+        if let Some(n) = get(&spec, "process").filter(|n| !n.is_null()) {
+            r.process(n, &mut p.process);
+        }
         let name = get(&meta, "name");
         p.name = r.text(name, "The name", LIMITS.text);
         let at = name.or(get(&top, "metadata")).map_or(0, |n| n.at);
@@ -736,28 +797,11 @@ impl Reading<'_> {
             values: p.values.iter().map(|d| (d.key.clone(), d.kind.in_formula())).collect(),
             photo: PHOTO.iter().map(|(k, t)| ((*k).into(), *t)).collect(),
         };
+        r.look(get(&spec, "look"), &scope, p, "");
         if kind == Kind::Preset {
-            r.look(get(&spec, "look"), &scope, p, "");
             return;
         }
-        let known: Vec<&str> = mask_settings().iter().map(|s| s.key.as_str()).collect();
-        for (key, v, _) in r.entries(get(&spec, "look"), Some(&known), "The look of a mask") {
-            if let Some(a) = r.amount(v, &scope, -100.0, 100.0, &format!("\"{key}\"")) {
-                p.settings.set(&key, a);
-            }
-        }
-        let given: Vec<(&'static str, &Node)> = SHAPE_NAMES.into_iter().filter_map(|t| get(&spec, t).map(|n| (t, n))).collect();
-        match given[..] {
-            [_, (_, second), ..] => r.report("A mask has one shape: \"linear\" or \"radial\".", second.at),
-            [(kind, node)] => r.shape(kind, node, &scope, &mut p.shape),
-            [] => {}
-        }
-        if let Some(n) = get(&spec, "invert").filter(|n| !n.is_null()) {
-            match n.kind {
-                Y::Is(Val::YesNo(b)) => p.shape.invert = b,
-                _ => r.report("\"invert\" is true or false.", n.at),
-            }
-        }
+        r.area(&spec, &scope, &mut p.shape);
         // Only the file itself has to be complete, not the ones it extends.
         if chain.len() > 1 || !r.errors.is_empty() {
             return;
@@ -779,12 +823,51 @@ impl Reading<'_> {
     }
 }
 
+/// The look of a manifest, or one of its masks: only numbers, no formulas.
+pub(crate) fn finished(r: &mut Reader, spec: &[Entry], kind: Kind, process: u8) -> Option<Rendered> {
+    let mut p = Preset { kind, process, ..empty() };
+    let (scope, before) = (Scope { values: vec![], photo: vec![] }, r.errors.len());
+    r.look(get(spec, "look"), &scope, &mut p, "");
+    if kind == Kind::Mask {
+        r.area(spec, &scope, &mut p.shape);
+        let whole = p
+            .shape
+            .kind
+            .is_some_and(|k| shapes(k).iter().all(|s| s.default.is_some() || p.shape.parts.get(s.name).is_some()));
+        if !whole {
+            r.report("A mask needs a whole shape: \"linear\" or \"radial\".", spec.first().map_or(0, |e| e.2));
+        }
+    }
+    if r.errors.len() > before {
+        return None;
+    }
+    let mut out = p.render(&Json::Null, &Json::Null);
+    r.errors.append(&mut out.errors);
+    out.look.is_some().then_some(out)
+}
+
 /// A file -> a preset, or what is wrong with it.
 pub fn compile(source: &str, file: &str, load: Load) -> Result<Preset, Vec<Problem>> {
-    let preset = Preset {
+    let mut r = Reading {
+        load,
+        errors: vec![],
+        kind: None,
+        preset: empty(),
+    };
+    r.read(source.strip_prefix('\u{feff}').unwrap_or(source), file, &[file.to_string()], None);
+    if r.errors.is_empty() {
+        Ok(r.preset)
+    } else {
+        Err(r.errors)
+    }
+}
+
+fn empty() -> Preset {
+    Preset {
         kind: Kind::Preset,
         name: String::new(),
         description: String::new(),
+        process: 1,
         values: vec![],
         at: (1, 1),
         settings: Named(vec![]),
@@ -794,18 +877,6 @@ pub fn compile(source: &str, file: &str, load: Load) -> Result<Preset, Vec<Probl
             parts: Named(vec![]),
             invert: false,
         },
-    };
-    let mut r = Reading {
-        load,
-        errors: vec![],
-        kind: None,
-        preset,
-    };
-    r.read(source.strip_prefix('\u{feff}').unwrap_or(source), file, &[file.to_string()], None);
-    if r.errors.is_empty() {
-        Ok(r.preset)
-    } else {
-        Err(r.errors)
     }
 }
 
@@ -866,9 +937,31 @@ impl Preset {
 
         let mask = self.kind == Kind::Mask;
         let mut look = Map::new();
-        for s in if mask { mask_settings() } else { settings() } {
+        if self.process > 1 {
+            look.insert("process".into(), self.process.into());
+        }
+        for s in if mask { mask_settings(self.process) } else { settings() } {
             let v = self.settings.get(&s.key).map_or(0.0, |a| js::round(number(a, s.min, s.max)));
             look.insert(s.key.clone(), number_json(v));
+        }
+        let mut curves = Map::new();
+        let mut late = vec![];
+        for (channel, c) in &self.curves.0 {
+            let points: Vec<[f64; 2]> = c.points.iter().map(|[x, y]| [number(x, 0.0, 1.0), number(y, 0.0, 1.0)]).collect();
+            if points.windows(2).any(|w| w[1][0] - w[0][0] < LIMITS.gap - 1e-9) {
+                late.push(
+                    c.place
+                        .problem(format!("The points of a curve go from left to right, at least {} apart.", LIMITS.gap)),
+                );
+                continue;
+            }
+            if curves.is_empty() {
+                curves = straight();
+            }
+            curves.insert(channel.clone(), points_json(&points));
+        }
+        if !mask || self.process > 1 {
+            look.insert("curves".into(), if curves.is_empty() { Json::Null } else { curves.into() });
         }
         if let Some(kind) = self.shape.kind.filter(|_| mask) {
             let mut parts = vec![];
@@ -887,6 +980,7 @@ impl Preset {
                     errors.push(place.problem("\"from\" and \"to\" are the same place."));
                 }
             }
+            errors.append(&mut late);
             let ok = errors.is_empty();
             return Rendered {
                 look: ok.then_some(look),
@@ -899,24 +993,7 @@ impl Preset {
             };
         }
 
-        let mut curves = Map::new();
-        let mut late = vec![];
-        for (channel, c) in &self.curves.0 {
-            let points: Vec<[f64; 2]> = c.points.iter().map(|[x, y]| [number(x, 0.0, 1.0), number(y, 0.0, 1.0)]).collect();
-            if points.windows(2).any(|w| w[1][0] - w[0][0] < LIMITS.gap - 1e-9) {
-                late.push(
-                    c.place
-                        .problem(format!("The points of a curve go from left to right, at least {} apart.", LIMITS.gap)),
-                );
-                continue;
-            }
-            if curves.is_empty() {
-                curves = straight();
-            }
-            curves.insert(channel.clone(), points_json(&points));
-        }
         errors.append(&mut late);
-        look.insert("curves".into(), if curves.is_empty() { Json::Null } else { curves.into() });
         Rendered {
             look: errors.is_empty().then_some(look),
             shape: None,

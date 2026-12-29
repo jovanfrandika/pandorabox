@@ -61,12 +61,24 @@ rust/target/release/pandorabox apply photo.jpg examples/base/film.yaml examples/
 rust/target/release/pandorabox apply photo.jpg examples/night-street.yaml -o new.png --set mood=80
 ```
 
-It opens JPEG and PNG photos, turns them upright, and saves them in sRGB as JPEG
-or PNG. Camera details and location are left out unless you ask for them with
+It opens JPEG and PNG photos, turns them upright, and saves them as JPEG or PNG.
+With `process: 2` in a file, or `--process 2`, a P3 photo keeps its colours
+(`--colours srgb` for sRGB), and a PNG can have `--bits 16`. Camera details and location are left out unless you ask for them with
 `--keep`. Formulas can use what the camera wrote in the photo, like its ISO. It
 never writes over a file you started with. `check`, `values` and `render` work as above.
 
 RAW photos, WebP and HEIC cannot be opened yet.
+
+### Make the same picture again
+
+```sh
+rust/target/release/pandorabox apply photo.jpg examples/masks/cold-shadows.yaml -o new.jpg --manifest new.yaml
+rust/target/release/pandorabox reproduce new.yaml photo.jpg
+```
+
+A [manifest](docs/reference.md#manifests) has everything that went into one picture,
+and `reproduce` gives the same file, to the last byte, on any computer. CI checks
+that on Linux, Windows and macOS.
 
 ## Use it in a program
 

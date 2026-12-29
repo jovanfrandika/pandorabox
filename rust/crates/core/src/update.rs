@@ -153,11 +153,11 @@ pub fn update(text: &str, changes: &Json, file: &str, load: Load, values: &Json,
     let run = |t: &str| {
         let p = compile(t, file, load).ok()?;
         let r = p.render(values, photo);
-        r.look.is_some().then_some((p.kind == Kind::Mask, r))
+        r.look.is_some().then_some((p.kind == Kind::Mask, p.process, r))
     };
-    let (mask, start): (bool, Rendered) = run(text)?;
+    let (mask, process, start): (bool, u8, Rendered) = run(text)?;
     let (look, shape) = (start.look?, start.shape);
-    let known = if mask { mask_settings() } else { settings() };
+    let known = if mask { mask_settings(process) } else { settings() };
     let number = |v: &Json| v.as_f64();
     let mut list: Vec<(Vec<&str>, String)> = vec![];
     for s in known {
@@ -165,7 +165,7 @@ pub fn update(text: &str, changes: &Json, file: &str, load: Load, values: &Json,
             list.push(([&["spec", "look"], &s.path[..]].concat(), js::number(v)));
         }
     }
-    let curves = changes.get("curves").filter(|_| !mask);
+    let curves = changes.get("curves").filter(|_| !mask || process > 1);
     if let Some(new) = curves {
         for (name, c) in CURVES {
             let want = points(&new[c]);
@@ -196,7 +196,7 @@ pub fn update(text: &str, changes: &Json, file: &str, load: Load, values: &Json,
     for (path, value) in &list {
         out = put(&out, path, value)?;
     }
-    let (_, end) = run(&out)?;
+    let (.., end) = run(&out)?;
     let end_look = end.look?;
     let right = known
         .iter()

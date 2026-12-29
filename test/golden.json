@@ -184,6 +184,200 @@
    "noiseColour": 70
   }
  },
+ "masks/cold-shadows.yaml": {
+  "unknown": {
+   "process": 2,
+   "clarity": 15,
+   "gradeShadowsHue": 215,
+   "gradeShadowsSat": 45,
+   "curves": {
+    "rgb": [
+     [
+      0,
+      0.06
+     ],
+     [
+      0.3,
+      0.27
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "r": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "g": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "b": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   "shape": {
+    "type": "linear",
+    "from": [
+     50,
+     100
+    ],
+    "to": [
+     50,
+     45
+    ],
+    "invert": false
+   }
+  },
+  "day": {
+   "process": 2,
+   "clarity": 15,
+   "gradeShadowsHue": 215,
+   "gradeShadowsSat": 45,
+   "curves": {
+    "rgb": [
+     [
+      0,
+      0.06
+     ],
+     [
+      0.3,
+      0.27
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "r": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "g": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "b": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   "shape": {
+    "type": "linear",
+    "from": [
+     50,
+     100
+    ],
+    "to": [
+     50,
+     45
+    ],
+    "invert": false
+   }
+  },
+  "night": {
+   "process": 2,
+   "clarity": 15,
+   "gradeShadowsHue": 215,
+   "gradeShadowsSat": 45,
+   "curves": {
+    "rgb": [
+     [
+      0,
+      0.06
+     ],
+     [
+      0.3,
+      0.27
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "r": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "g": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "b": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   "shape": {
+    "type": "linear",
+    "from": [
+     50,
+     100
+    ],
+    "to": [
+     50,
+     45
+    ],
+    "invert": false
+   }
+  }
+ },
  "masks/darken-sky.yaml": {
   "unknown": {
    "exposure": -30,

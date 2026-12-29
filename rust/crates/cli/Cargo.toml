@@ -8,9 +8,11 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+pandora-colour = { path = "../colour" }
 pandora-core = { path = "../core" }
 pandora-draw = { path = "../draw" }
 pandora-photo = { path = "../photo" }
+sha2 = "0.10"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 [lints]

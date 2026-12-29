@@ -3,8 +3,8 @@
 use half::f16;
 use serde_json::Value;
 
-const COLOURS: [&str; 8] = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"];
-const ZONES: [&str; 4] = ["Shadows", "Midtones", "Highlights", "Global"];
+pub(crate) const COLOURS: [&str; 8] = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"];
+pub(crate) const ZONES: [&str; 4] = ["Shadows", "Midtones", "Highlights", "Global"];
 pub const MASKED: [&str; 13] = [
     "exposure",
     "contrast",
@@ -21,6 +21,7 @@ pub const MASKED: [&str; 13] = [
     "sharpen",
 ];
 
+#[derive(Clone)]
 pub enum Shape {
     Linear { from: [f32; 2], to: [f32; 2] },
     Radial { at: [f32; 2], r: [f32; 2], turn: f32, feather: f32 },
@@ -49,10 +50,10 @@ pub struct Look {
     pub masks: Vec<Mask>,
 }
 
-fn num(v: &Value, key: &str) -> f64 {
+pub(crate) fn num(v: &Value, key: &str) -> f64 {
     v[key].as_f64().unwrap_or(0.0)
 }
-fn slider(v: &Value, key: &str) -> f32 {
+pub(crate) fn slider(v: &Value, key: &str) -> f32 {
     (num(v, key).clamp(-100.0, 100.0) / 100.0) as f32
 }
 
@@ -153,14 +154,14 @@ impl Look {
     }
 }
 
-fn read_mask(m: &Value, w: usize, h: usize) -> Result<Mask, String> {
-    let (s, long) = (&m["shape"], w.max(h) as f64);
+pub(crate) fn read_shape(s: &Value, w: usize, h: usize) -> Result<Shape, String> {
+    let long = w.max(h) as f64;
     let pair = |k: &str| -> Result<[f64; 2], String> {
         let g = |i: usize| s[k][i].as_f64().ok_or(format!("A mask has no \"{k}\"."));
         Ok([g(0)?, g(1)?])
     };
     let place = |k: &str| pair(k).map(|[x, y]| [(x / 100.0 * w as f64 / long) as f32, (y / 100.0 * h as f64 / long) as f32]);
-    let shape = match s["type"].as_str() {
+    Ok(match s["type"].as_str() {
         Some("linear") => Shape::Linear {
             from: place("from")?,
             to: place("to")?,
@@ -172,15 +173,17 @@ fn read_mask(m: &Value, w: usize, h: usize) -> Result<Mask, String> {
             feather: (num(s, "feather") / 100.0) as f32,
         },
         _ => return Err("A mask is linear or radial.".into()),
-    };
+    })
+}
+fn read_mask(m: &Value, w: usize, h: usize) -> Result<Mask, String> {
     Ok(Mask {
-        shape,
-        invert: s["invert"].as_bool().unwrap_or(false),
+        shape: read_shape(&m["shape"], w, h)?,
+        invert: m["shape"]["invert"].as_bool().unwrap_or(false),
         delta: MASKED.map(|k| slider(&m["look"], k)),
     })
 }
 
-fn points(v: &Value) -> Result<Vec<[f64; 2]>, String> {
+pub(crate) fn points(v: &Value) -> Result<Vec<[f64; 2]>, String> {
     let Some(list) = v.as_array() else { return Ok(vec![[0.0, 0.0], [1.0, 1.0]]) };
     let p: Option<Vec<[f64; 2]>> = list.iter().map(|p| Some([p[0].as_f64()?, p[1].as_f64()?])).collect();
     p.filter(|p| p.len() >= 2 && p.windows(2).all(|w| w[1][0] > w[0][0]))
@@ -188,7 +191,7 @@ fn points(v: &Value) -> Result<Vec<[f64; 2]>, String> {
 }
 
 /// Monotone cubic through the points (Fritsch-Carlson).
-fn curve(p: Vec<[f64; 2]>) -> impl Fn(f64) -> f64 {
+pub(crate) fn curve(p: Vec<[f64; 2]>) -> impl Fn(f64) -> f64 {
     let n = p.len();
     let d: Vec<f64> = p.windows(2).map(|w| (w[1][1] - w[0][1]) / (w[1][0] - w[0][0])).collect();
     let mut m = vec![0.0; n];

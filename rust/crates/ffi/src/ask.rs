@@ -16,33 +16,13 @@ fn problems(list: &[Problem]) -> Json {
 }
 fn preset(p: &Preset) -> Json {
     json!({
-        "kind": p.kind.name(), "name": p.name, "description": p.description, "values": p.values.iter().map(engine::Def::json).collect::<Json>(),
+        "kind": p.kind.name(), "name": p.name, "description": p.description, "process": p.process, "values": p.values.iter().map(engine::Def::json).collect::<Json>(),
         "sets": p.sets(), "at": { "line": p.at.0, "column": p.at.1 },
     })
 }
 fn rendered(r: &Rendered) -> Json {
     json!({ "look": r.look, "shape": r.shape.as_ref().map(Shape::json), "errors": problems(&r.errors) })
 }
-fn shape(v: &Json) -> Option<Shape> {
-    let kind = engine::SHAPE_NAMES.into_iter().find(|k| v["type"] == *k)?;
-    let part = |p: &engine::ShapePart| {
-        let v = &v[p.name];
-        Some((
-            p.name,
-            if p.pair {
-                Part::Pair([v[0].as_f64()?, v[1].as_f64()?])
-            } else {
-                Part::One(v.as_f64()?)
-            },
-        ))
-    };
-    Some(Shape {
-        kind,
-        parts: engine::shapes(kind).iter().map(part).collect::<Option<_>>()?,
-        invert: v["invert"] == true,
-    })
-}
-
 fn answer(q: &Json) -> Json {
     let need = RefCell::new(vec![]);
     // Files are kept per place: two people's presets can extend one name.
@@ -94,7 +74,7 @@ fn answer(q: &Json) -> Json {
         "name" => json!({ "text": engine::to_name(text(q, "name")) }),
         "path" => json!({ "text": engine::resolve_path(text(q, "from"), text(q, "to")) }),
         "write" => json!({ "text": engine::write(text(q, "name"), text(q, "description"), look) }),
-        "writeMask" => json!({ "text": shape(&q["shape"]).map(|s| engine::write_mask(text(q, "name"), &s, look)) }),
+        "writeMask" => json!({ "text": Shape::read(&q["shape"]).map(|s| engine::write_mask(text(q, "name"), &s, look)) }),
         "shapeValue" => {
             let v = &q["value"];
             let part = match (v.as_f64(), v[0].as_f64(), v[1].as_f64()) {
@@ -171,8 +151,8 @@ fn about() -> Json {
     let l = &engine::LIMITS;
     json!({
         "apiVersion": engine::API_VERSION, "kinds": [engine::Kind::Preset.name(), engine::Kind::Mask.name()],
-        "limits": { "fileSize": l.file_size, "nesting": l.nesting, "files": l.files, "masks": l.masks, "extends": l.extends, "values": l.values, "options": l.options, "text": l.text, "points": l.points, "gap": l.gap, "errors": l.errors },
-        "settings": list(engine::settings()), "maskSettings": list(engine::mask_settings()),
+        "limits": { "fileSize": l.file_size, "nesting": l.nesting, "files": l.files, "masks": l.masks, "moreFiles": l.more_files, "moreMasks": l.more_masks, "extends": l.extends, "values": l.values, "options": l.options, "text": l.text, "points": l.points, "gap": l.gap, "errors": l.errors },
+        "settings": list(engine::settings()), "maskSettings": list(engine::mask_settings(1)), "moreMaskSettings": list(engine::mask_settings(2)),
         "curves": engine::CURVES.iter().map(|(k, v)| ((*k).to_string(), json!(v))).collect::<Map<_, _>>(),
         "photo": engine::PHOTO.iter().map(|(k, t)| ((*k).to_string(), json!(t.name()))).collect::<Map<_, _>>(),
         "shapes": engine::SHAPE_NAMES.iter().map(|k| ((*k).to_string(), Json::from(engine::shapes(k).iter().map(part).collect::<Map<_, _>>()))).collect::<Map<_, _>>(),
