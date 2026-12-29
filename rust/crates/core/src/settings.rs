@@ -118,12 +118,29 @@ static MASK_SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
     .into()
 });
 
+/// With process 2 a mask has all settings, but the one that is about the whole photo.
+static MASK_SETTINGS_2: LazyLock<Vec<Setting>> = LazyLock::new(|| {
+    let own = |s: &&Setting| s.key != "vignette";
+    let all = SETTINGS.iter().filter(own).map(|s| Setting {
+        path: s.path.clone(),
+        key: s.key.clone(),
+        // What is added can also be less.
+        min: if s.key.ends_with("Hue") || s.key.ends_with("Sat") { s.min } else { -100.0 },
+        max: s.max,
+    });
+    all.collect()
+});
+
 pub fn settings() -> &'static [Setting] {
     &SETTINGS
 }
 /// What a mask can change in its area. These add to the settings of the photo.
-pub fn mask_settings() -> &'static [Setting] {
-    &MASK_SETTINGS
+pub fn mask_settings(process: u8) -> &'static [Setting] {
+    if process > 1 {
+        &MASK_SETTINGS_2
+    } else {
+        &MASK_SETTINGS
+    }
 }
 
 /// Curves: YAML name -> name in a finished look.

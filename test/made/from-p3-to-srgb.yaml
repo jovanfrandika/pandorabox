@@ -1,0 +1,67 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: phone
+spec:
+  engine: "0.8.0"
+  process: 2
+  photo:
+    file: "phone.jpg"
+    sha256: "a364de0ba31f776d01bd4e801a2b530691aa93db806b24e0299d1aa457645f13"
+    width: 160
+    height: 240
+  files: # where the look came from
+    - file: "busy.yaml"
+      sha256: "c89c1893cf94c56359ca436d517b0dd93ec172d65ab38ff88f3df28ff2ed0270"
+  look:
+    exposure: 35
+    brightness: 5
+    contrast: 25
+    highlights: -60
+    shadows: 45
+    whites: 10
+    blacks: -15
+    temperature: 20
+    tint: -8
+    saturation: 5
+    vibrance: 30
+    texture: 20
+    clarity: 25
+    dehaze: 15
+    vignette: 20
+    grain: 15
+    sharpen: 30
+    noise: 25
+    noiseColour: 25
+    mixer:
+      red:
+        hue: 20
+        saturation: -30
+        brightness: 10
+      blue:
+        hue: -20
+        saturation: 30
+    grading:
+      shadows:
+        hue: 215
+        strength: 25
+      highlights:
+        hue: 40
+        strength: 20
+        brightness: 5
+    curves:
+      rgb:
+        - [0, 0.03]
+        - [0.5, 0.52]
+        - [1, 0.98]
+      blue:
+        - [0, 0.05]
+        - [1, 1]
+  output:
+    file: "a.png"
+    format: png
+    colours: srgb
+    bits: 8
+    keep: nothing
+    sha256: "efbdf2031d1319e02c0e0b29592b67f861c8d81896719bdbe6ce290f5d838d9a"
+    pixels: "08d491c295e3c8503305d5efd48d18cfc02fd830f4ca79b967aba3cca00d2f2b"

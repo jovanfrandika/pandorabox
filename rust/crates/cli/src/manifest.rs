@@ -1,0 +1,165 @@
+//! Making a picture, writing down how, and making the same one again.
+use crate::Stop::{self, Mistake, Usage};
+use crate::{files::safe, show};
+use pandora_colour::Space;
+use pandora_core::manifest::{file_name, Manifest, Output};
+use pandora_core::LIMITS;
+use pandora_photo::{Exif, Format, Keep};
+use serde_json::Value as Json;
+use sha2::{Digest, Sha256};
+use std::{fs, path::Path};
+
+pub fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub struct Settings {
+    pub format: Format,
+    pub quality: u8,
+    /// None: P3 when the photo has colours sRGB does not have.
+    pub colours: Option<Space>,
+    pub bits: u8,
+    pub keep: Keep,
+}
+
+pub struct Made {
+    pub bytes: Vec<u8>,
+    pub w: usize,
+    pub h: usize,
+    pub colours: Space,
+    /// Of the pixels before they are packed in a file.
+    pub pixels: String,
+}
+
+pub fn read_photo(path: &str) -> Result<Vec<u8>, Stop> {
+    let m = fs::metadata(path).map_err(|_| Usage(format!("Cannot find {path}")))?;
+    if !m.is_file() || m.len() > pandora_photo::MAX_BYTES {
+        return Err(Usage(format!("{path} must be a file of at most 200 MB.")));
+    }
+    fs::read(path).map_err(|e| Usage(format!("Cannot read {path}: {e}")))
+}
+
+/// look: with its process and masks. It can depend on the facts of the photo.
+pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, Stop>, s: &Settings) -> Result<(Made, Json), Stop> {
+    let wrong = |e: String| Mistake(format!("{name}: {e}"));
+    let mut p = pandora_photo::open_deep(photo).map_err(wrong)?;
+    let (w, h) = (p.w, p.h);
+    let look = look(&Exif::facts(p.exif.as_ref(), w, h))?;
+    let (bytes, colours, pixels) = if look["process"] == 2 {
+        let colours = s.colours.unwrap_or(if p.space == Space::Srgb { Space::Srgb } else { Space::P3 });
+        let read = pandora_draw::Look2::read(&look, w, h).map_err(Mistake)?;
+        let photo = pandora_draw::Deep::new(w, h, p.space, std::mem::take(&mut p.rgba));
+        let px = pandora_draw::draw2(&photo, &read, colours);
+        drop(photo);
+        let deep = s.bits == 16;
+        let mut sum = Sha256::new();
+        for row in px.chunks(4096) {
+            let row = row.as_flattened().iter();
+            if deep {
+                sum.update(row.flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>());
+            } else {
+                sum.update(row.map(|v| pandora_photo::to_8_bits(*v)).collect::<Vec<u8>>());
+            }
+        }
+        let pixels = sum.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        let bytes = pandora_photo::save_deep(w, h, px, colours, s.format, s.quality, deep, p.exif.as_ref(), s.keep);
+        (bytes.map_err(Mistake)?, colours, pixels)
+    } else {
+        if s.colours.is_some_and(|c| c != Space::Srgb) || s.bits != 8 {
+            return Err(Usage("P3 colours and 16 bits need \"process: 2\" in a file, or --process 2".into()));
+        }
+        drop(p);
+        let p = pandora_photo::open(photo).map_err(wrong)?;
+        let read = pandora_draw::Look::read(&look, w, h).map_err(Mistake)?;
+        let px = pandora_draw::draw(&pandora_draw::Photo::new(w, h, p.rgba), &read);
+        let pixels = sha256(&px);
+        let bytes = pandora_photo::save(w, h, px, s.format, s.quality, p.exif.as_ref(), s.keep).map_err(Mistake)?;
+        (bytes, Space::Srgb, pixels)
+    };
+    Ok((Made { bytes, w, h, colours, pixels }, look))
+}
+
+pub const KEEP: [(&str, Keep); 3] = [("nothing", Keep::Nothing), ("no-location", Keep::NoLocation), ("all", Keep::All)];
+pub const COLOURS: [(&str, Space); 2] = [("srgb", Space::Srgb), ("p3", Space::P3)];
+const FORMATS: [(&str, Format); 2] = [("jpeg", Format::Jpeg), ("png", Format::Png)];
+fn name<T: PartialEq>(list: &[(&str, T)], v: &T) -> String {
+    list.iter().find(|(_, x)| x == v).map_or(String::new(), |(n, _)| (*n).into())
+}
+pub fn find<T: Copy>(list: &[(&str, T)], n: &str) -> Option<T> {
+    list.iter().find(|(x, _)| *x == n).map(|(_, v)| *v)
+}
+
+pub fn output(path: &str, s: &Settings, made: &Made) -> Output {
+    Output {
+        file: file_name(path),
+        format: name(&FORMATS, &s.format),
+        quality: s.quality,
+        colours: name(&COLOURS, &made.colours),
+        bits: s.bits,
+        keep: name(&KEEP, &s.keep),
+        sha256: sha256(&made.bytes),
+        pixels: made.pixels.clone(),
+    }
+}
+
+/// reproduce <manifest> <photo> [-o <new photo>]: 0 only when it is the same picture.
+pub fn reproduce(manifest: &str, photo: &str, output: Option<&str>) -> Result<(), Stop> {
+    let small = fs::metadata(manifest).is_ok_and(|m| m.is_file() && m.len() <= LIMITS.file_size as u64 * 4);
+    let text = fs::read_to_string(manifest).ok().filter(|_| small);
+    let text = text.ok_or_else(|| {
+        Usage(format!(
+            "Cannot read {manifest}. It must be a text file of at most {} KB.",
+            LIMITS.file_size / 1024
+        ))
+    })?;
+    let m = Manifest::read(&text, &file_name(manifest)).map_err(|e| {
+        e.iter().for_each(show);
+        Mistake(String::new())
+    })?;
+    let bytes = read_photo(photo)?;
+    if sha256(&bytes) != m.photo.sha256 {
+        return Err(Mistake(format!(
+            "{photo} is not the photo this was made from. That one was called {}.",
+            m.photo.file
+        )));
+    }
+    let o = &m.output;
+    let (Some(format), Some(colours), Some(keep)) = (find(&FORMATS, &o.format), find(&COLOURS, &o.colours), find(&KEEP, &o.keep)) else {
+        return Err(Mistake("This manifest is not complete.".into()));
+    };
+    let s = Settings {
+        format,
+        quality: o.quality,
+        colours: Some(colours),
+        bits: o.bits,
+        keep,
+    };
+    let (made, _) = make(photo, &bytes, |_| Ok(m.full_look()), &s)?;
+    if let Some(to) = output {
+        fs::write(to, &made.bytes).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
+    }
+    if made.pixels != o.pixels {
+        let own = env!("CARGO_PKG_VERSION");
+        let why = if m.engine == own {
+            "Was the manifest changed?".to_string()
+        } else {
+            format!("It was made with Pandorabox {}, this is {own}.", m.engine)
+        };
+        return Err(Mistake(format!("Not the same picture. {why}")));
+    }
+    let same = if sha256(&made.bytes) == o.sha256 {
+        "The same file, to the last byte."
+    } else {
+        "The same picture, pixel for pixel. The file around it differs."
+    };
+    println!("{}: {same}", safe(output.unwrap_or(photo)));
+    Ok(())
+}
+
+/// Another file of the same name is never written over.
+pub fn free(path: &str) -> Result<(), Stop> {
+    if Path::new(path).exists() {
+        return Err(Usage(format!("{path} is already there. Pick another name for the manifest.")));
+    }
+    Ok(())
+}

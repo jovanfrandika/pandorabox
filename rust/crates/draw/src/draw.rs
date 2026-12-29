@@ -2,9 +2,13 @@
 //! Not here: crop and lens (geometry), spots, brush masks and RAW.
 use crate::look::{Look, Mask, Shape, MASKED};
 use crate::maps::{lerp, surroundings, Photo, Surroundings};
+use pandora_colour::{cos, exp, exp2, pow, sin};
 use rayon::prelude::*;
 
 type V3 = [f32; 3];
+fn cube(v: f32) -> f32 {
+    v * v * v
+}
 const LUMA: V3 = [0.2126, 0.7152, 0.0722];
 const HUES: [f32; 9] = [0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 280.0, 320.0, 360.0];
 
@@ -63,13 +67,13 @@ fn mixer(mut c: V3, table: &[V3; 8]) -> V3 {
         c = c.map(|v| v + d);
     }
     c = mix([l; 3], c, 1.0 + m[1]).map(|v| v.max(0.0));
-    let g = (m[2].abs() * 1.2 * smoothstep(0.0, 0.35, chroma / hi)).exp2();
-    c.map(|v| if m[2] < 0.0 { v / g } else { 1.0 - (1.0 - v.min(1.0)).powf(g) })
+    let g = exp2(m[2].abs() * 1.2 * smoothstep(0.0, 0.35, chroma / hi));
+    c.map(|v| if m[2] < 0.0 { v / g } else { 1.0 - pow(1.0 - v.min(1.0), g) })
 }
 
 fn hue_rotate(c: V3, a: f32) -> V3 {
     let k = 0.57735;
-    let (s, ca) = a.sin_cos();
+    let (s, ca) = (sin(a), cos(a));
     let cross = [k * c[2] - k * c[1], k * c[0] - k * c[2], k * c[1] - k * c[0]];
     let d = k * (c[0] + c[1] + c[2]) * k * (1.0 - ca);
     [0, 1, 2].map(|i| c[i] * ca + cross[i] * s + d)
@@ -114,7 +118,7 @@ impl Draw<'_> {
                     }
                     let n = dot(self.photo.at(x + i, y + j), LUMA);
                     let d = (n - l) / alike;
-                    let w = (-d * d - (i * i + j * j) as f32 / 9.0).exp();
+                    let w = exp(-d * d - (i * i + j * j) as f32 / 9.0);
                     sum += n * w;
                     weight += w;
                 }
@@ -135,7 +139,7 @@ impl Draw<'_> {
                     let d = (nl - l) / 0.12;
                     let tint = n.map(|v| v - nl);
                     let e = sub(tint, own).map(|v| v / (0.06 + 0.24 * colour));
-                    let w = (-d * d - dot(e, e) - (i * i + j * j) as f32 / 9.0).exp();
+                    let w = exp(-d * d - dot(e, e) - (i * i + j * j) as f32 / 9.0);
                     sum = add(sum, tint.map(|v| v * w));
                     weight += w;
                 }
@@ -160,7 +164,7 @@ impl Draw<'_> {
             }
             Shape::Radial { at, r, turn, feather } => {
                 let d = [p[0] - at[0], p[1] - at[1]];
-                let (s, c) = turn.sin_cos();
+                let (s, c) = (sin(*turn), cos(*turn));
                 let q = [(c * d[0] + s * d[1]) / r[0], (c * d[1] - s * d[0]) / r[1]];
                 1.0 - smoothstep(1.0 - feather, 1.002, (q[0] * q[0] + q[1] * q[1]).sqrt())
             }
@@ -188,7 +192,7 @@ impl Draw<'_> {
         }
         let k1 = texture * if texture > 0.0 { 1.6 } else { 0.9 };
         let k2 = clarity * if clarity > 0.0 { 1.1 } else { 0.7 };
-        let g = (r1.powf(k1) * r2.powf(k2)).clamp(0.25, 4.0);
+        let g = (pow(r1, k1) * pow(r2, k2)).clamp(0.25, 4.0);
         q.map(|v| v * g)
     }
 
@@ -228,16 +232,16 @@ impl Draw<'_> {
         }
 
         // Exposure and white balance in linear light.
-        let gain = (exposure * 2.0).exp2();
+        let gain = exp2(exposure * 2.0);
         let balance = [1.0 + temperature * 0.3 + tint * 0.1, 1.0 - tint * 0.2, 1.0 - temperature * 0.3 + tint * 0.1];
-        c = [0, 1, 2].map(|i| (c[i].powf(2.2) * gain * balance[i]).max(0.0).powf(1.0 / 2.2));
+        c = [0, 1, 2].map(|i| pow((pow(c[i], 2.2) * gain * balance[i]).max(0.0), 1.0 / 2.2));
 
         // Tone.
-        c = c.map(|v| v.clamp(0.0, 1.0).powf(1.0 - l.brightness * 0.5));
+        c = c.map(|v| pow(v.clamp(0.0, 1.0), 1.0 - l.brightness * 0.5));
         let y = dot(c, LUMA);
-        let k = shadows * 0.45 * (1.0 - y).max(0.0).powi(3);
+        let k = shadows * 0.45 * cube((1.0 - y).max(0.0));
         c = c.map(|v| v + k * if shadows > 0.0 { 1.0 } else { v * 2.0 });
-        let k = highlights * 0.45 * y.powi(3);
+        let k = highlights * 0.45 * cube(y);
         c = c.map(|v| v + k * if highlights < 0.0 { v.max(0.0) * 2.0 } else { 1.0 });
         let (white, black) = (1.0 - whites * 0.25, blacks * -0.15);
         let k = if contrast > 0.0 { 1.0 + contrast * 1.5 } else { 1.0 + contrast };
@@ -267,7 +271,7 @@ impl Draw<'_> {
         }
         if let Some(z) = &l.grade {
             c = c.map(|v| v.clamp(0.0, 1.0));
-            let y = dot(c, LUMA).clamp(0.0, 1.0).powf((-l.balance).exp2());
+            let y = pow(dot(c, LUMA).clamp(0.0, 1.0), exp2(-l.balance));
             for (zone, w) in z.iter().zip([(1.0 - y) * (1.0 - y), 3.0 * y * (1.0 - y), y * y, 1.0]) {
                 c = add(c, zone.map(|v| v * w));
             }

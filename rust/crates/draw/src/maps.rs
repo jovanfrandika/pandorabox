@@ -56,7 +56,7 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 #[inline]
-fn ends(u: f32, n: usize) -> (usize, usize, f32) {
+pub(crate) fn ends(u: f32, n: usize) -> (usize, usize, f32) {
     let x = u * n as f32 - 0.5;
     let f = x.floor();
     let c = |v: f32| v.clamp(0.0, n as f32 - 1.0) as usize;
@@ -84,7 +84,7 @@ fn halve(w: usize, h: usize, px: &[u8]) -> (usize, usize, Vec<u8>) {
     (nw, nh, out)
 }
 
-fn shrink(src: Vec<f32>, w: usize, h: usize, nw: usize, nh: usize) -> Vec<f32> {
+pub(crate) fn shrink(src: Vec<f32>, w: usize, h: usize, nw: usize, nh: usize) -> Vec<f32> {
     if w == nw && h == nh {
         return src;
     }
@@ -142,7 +142,7 @@ fn box_mean(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     out
 }
 
-fn guided(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f64) -> (Vec<f32>, Vec<f32>) {
+pub(crate) fn guided(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f64) -> (Vec<f32>, Vec<f32>) {
     let mul = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (*x as f64 * *y as f64) as f32).collect::<Vec<_>>();
     let (mg, mp) = (box_mean(guide, w, h, r), box_mean(p, w, h, r));
     let (mgp, mgg) = (box_mean(&mul(guide, p), w, h, r), box_mean(&mul(guide, guide), w, h, r));
@@ -155,7 +155,7 @@ fn guided(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f64) -> (
     (box_mean(&a, w, h, r), box_mean(&b, w, h, r))
 }
 
-fn box_min(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+pub(crate) fn box_min(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let (mut mid, mut out) = (vec![0f32; w * h], vec![0f32; w * h]);
     for y in 0..h {
         for x in 0..w {
@@ -178,9 +178,9 @@ fn luma(rgb: &[f32]) -> Vec<f32> {
 
 /// Four numbers per pixel, kept as half floats like the texture they are in the app.
 pub struct Map {
-    w: usize,
-    h: usize,
-    data: Vec<[f32; 4]>,
+    pub(crate) w: usize,
+    pub(crate) h: usize,
+    pub(crate) data: Vec<[f32; 4]>,
 }
 
 impl Map {
@@ -215,7 +215,7 @@ impl Surroundings {
     }
 }
 
-fn js_round(v: f64) -> usize {
+pub(crate) fn js_round(v: f64) -> usize {
     (v + 0.5).floor().max(1.0) as usize
 }
 

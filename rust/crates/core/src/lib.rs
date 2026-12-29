@@ -3,6 +3,7 @@
 mod apply;
 pub mod formula;
 pub mod js;
+pub mod manifest;
 mod names;
 mod preset;
 mod settings;
@@ -11,6 +12,7 @@ mod write;
 mod yaml;
 
 pub use apply::{apply, Applied, AppliedFile, AppliedMask, Input};
+pub use manifest::Manifest;
 pub use names::{is_name, to_name};
 pub use preset::{compile, resolve_path, Def, Kind, Load, Part, Preset, Problem, Rendered, Shape, Type, API_VERSION, LIMITS};
 pub use settings::{mask_settings, settings, shapes, Setting, ShapePart, CURVES, PHOTO, SHAPE_NAMES};

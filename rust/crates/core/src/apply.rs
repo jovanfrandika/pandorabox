@@ -74,11 +74,18 @@ pub fn apply(list: &[Input], photo: &Json) -> Applied {
         });
     }
     let mut errors: Vec<Problem> = files.iter().flat_map(|f| f.errors.clone()).collect();
-    if list.len() > LIMITS.files {
-        errors.push(Problem::plain(format!("At most {} files fit on one photo.", LIMITS.files)));
+    // One file that needs the newer way is enough: the older one cannot do it.
+    let process = files.iter().filter_map(|f| f.preset.as_ref()).map(|p| p.process).max().unwrap_or(1);
+    let (most, most_masks) = if process > 1 {
+        (LIMITS.more_files, LIMITS.more_masks)
+    } else {
+        (LIMITS.files, LIMITS.masks)
+    };
+    if list.len() > most {
+        errors.push(Problem::plain(format!("At most {most} files fit on one photo.")));
     }
-    if files.iter().filter(|f| f.preset.as_ref().is_some_and(|p| p.kind == Kind::Mask)).count() > LIMITS.masks {
-        errors.push(Problem::plain(format!("At most {} masks fit on one photo.", LIMITS.masks)));
+    if files.iter().filter(|f| f.preset.as_ref().is_some_and(|p| p.kind == Kind::Mask)).count() > most_masks {
+        errors.push(Problem::plain(format!("At most {most_masks} masks fit on one photo.")));
     }
     if !errors.is_empty() {
         return Applied {
@@ -95,6 +102,9 @@ pub fn apply(list: &[Input], photo: &Json) -> Applied {
         .map(|s| (s.key.clone(), json!(0)))
         .chain([("curves".into(), Json::Null)])
         .collect();
+    if process > 1 {
+        look.insert("process".into(), process.into());
+    }
     let (mut masks, mut from): (Vec<AppliedMask>, Vec<(String, usize)>) = (vec![], vec![]);
     for (i, f) in files.iter().enumerate() {
         let (Some(p), Some(own)) = (&f.preset, &f.look) else { continue };

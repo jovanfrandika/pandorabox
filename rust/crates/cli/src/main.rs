@@ -1,9 +1,12 @@
 mod compare;
 mod files;
+mod manifest;
 
 use files::{open, safe, File};
+use manifest::{find, make, read_photo, sha256, Settings, COLOURS, KEEP};
+use pandora_core::manifest::{file_name, LookFile, Manifest, PhotoFile};
 use pandora_core::{self as engine, Input, Problem, Type};
-use pandora_photo::{Exif, Format, Keep};
+use pandora_photo::{Format, Keep};
 use serde_json::{json, Map, Value as Json};
 use std::{fs, path::Path, process::ExitCode, time::Instant};
 
@@ -20,6 +23,8 @@ fn usage() -> String {
         "Usage:
   pandorabox apply <photo> <file>... -o <new photo>
                                    Use Pandora files on a photo
+  pandorabox reproduce <manifest> <photo> [-o <new photo>]
+                                   Make a photo again, and see if it is the same
   pandorabox check <file>...       Look for mistakes
   pandorabox values <file>         List the values you can change
   pandorabox render <file>...      Print the finished settings as JSON
@@ -27,12 +32,17 @@ fn usage() -> String {
 For apply and render:
   --set name=value                 Change a value
   --photo name=value               Say something about the photo
+  --process <1|2>                  How the photo is drawn. A file can say it too
 
 For apply:
   -o, --output <new photo>         Ends in .jpg or .png
   --quality <1 to 100>             For JPEG. 90 if you leave it out
   --keep <nothing|no-location|all> What to keep of the photo's details, like the
                                    date and camera. Nothing if you leave it out
+  --colours <srgb|p3>              The colours of the new photo. Those of the photo
+                                   itself if you leave it out. Needs process 2
+  --bits <8|16>                    16 for a PNG with all detail. Needs process 2
+  --manifest <new file>            Write down how the photo was made, for reproduce
 
 With several files, a later one replaces the settings of the ones before it, and
 --set needs the name of the preset or mask: --set film.strength=30
@@ -87,20 +97,29 @@ struct Args {
     output: Option<String>,
     quality: Option<String>,
     keep: Option<String>,
+    process: Option<String>,
+    colours: Option<String>,
+    bits: Option<String>,
+    manifest: Option<String>,
 }
 
 fn read_args(command: &str, list: &[String]) -> Res<Args> {
     let mut a = Args::default();
     let mut i = list.iter();
     let (render, apply) = (command == "render" || command == "apply", command == "apply");
+    let output = apply || command == "reproduce";
     while let Some(arg) = i.next() {
         let mut next = || i.next().cloned().ok_or(Usage(format!("{arg} needs something after it")));
         match arg.as_str() {
             "--set" if render => a.set.push(next()?),
             "--photo" if render => a.photo.push(next()?),
-            "-o" | "--output" if apply => a.output = Some(next()?),
+            "-o" | "--output" if output => a.output = Some(next()?),
             "--quality" if apply => a.quality = Some(next()?),
             "--keep" if apply => a.keep = Some(next()?),
+            "--process" if render => a.process = Some(next()?),
+            "--colours" if apply => a.colours = Some(next()?),
+            "--bits" if apply => a.bits = Some(next()?),
+            "--manifest" if apply => a.manifest = Some(next()?),
             "--" => a.names.extend(i.by_ref().cloned()),
             _ if arg.starts_with('-') && arg.len() > 1 => return Err(Usage(format!("Unknown option {arg}"))),
             _ => a.names.push(arg.clone()),
@@ -110,7 +129,8 @@ fn read_args(command: &str, list: &[String]) -> Res<Args> {
 }
 
 /// The files on a photo with these facts: one JSON object with settings and masks.
-fn finish(files: &[File], set: &[String], known: &Json, said: &[String]) -> Res<Json> {
+fn finish(files: &[File], a: &Args, known: &Json) -> Res<Json> {
+    let (set, said) = (&a.set, &a.photo);
     let presets: Vec<_> = files.iter().map(|f| engine::compile(&f.text, &f.name, &|p| f.load(p)).ok()).collect();
     let one = files.len() == 1;
     let types: Vec<(String, Type)> = presets
@@ -156,6 +176,14 @@ fn finish(files: &[File], set: &[String], known: &Json, said: &[String]) -> Res<
     let r = engine::apply(&list, &photo.into());
     r.errors.iter().for_each(show);
     let Some(mut look) = r.look else { return Err(Mistake(String::new())) };
+    match a.process.as_deref() {
+        None | Some("1") if look.contains_key("process") && a.process.is_some() => {
+            return Err(Usage("One of these files needs process 2.".into()));
+        }
+        None | Some("1") => {}
+        Some("2") => _ = look.insert("process".into(), json!(2)),
+        Some(p) => return Err(Usage(format!("--process is 1 or 2, not {p}"))),
+    }
     if !r.masks.is_empty() {
         look.insert(
             "masks".into(),
@@ -188,36 +216,101 @@ fn apply(a: &Args) -> Res<()> {
             .ok_or(Usage("--quality goes from 1 to 100".into()))?,
     };
     let keep = match a.keep.as_deref() {
-        None | Some("nothing") => Keep::Nothing,
-        Some("no-location") => Keep::NoLocation,
-        Some("all") => Keep::All,
-        Some(k) => return Err(Usage(format!("--keep is nothing, no-location or all, not {k}"))),
+        None => Keep::Nothing,
+        Some(k) => find(&KEEP, k).ok_or(Usage(format!("--keep is nothing, no-location or all, not {k}")))?,
     };
-    // Never write over what this photo is made from.
-    if let Ok(there) = fs::canonicalize(output) {
-        if a.names.iter().any(|n| fs::canonicalize(n).is_ok_and(|n| n == there)) {
-            return Err(Usage(format!("{output} is one of the files you started with. Pick another name.")));
-        }
+    let colours = match a.colours.as_deref() {
+        None => None,
+        Some(c) => Some(find(&COLOURS, c).ok_or(Usage(format!("--colours is srgb or p3, not {c}")))?),
+    };
+    let bits = match a.bits.as_deref() {
+        None | Some("8") => 8,
+        Some("16") if format == Format::Png => 16,
+        Some("16") => return Err(Usage("Only a PNG can have 16 bits.".into())),
+        Some(b) => return Err(Usage(format!("--bits is 8 or 16, not {b}"))),
+    };
+    not_over(output, &a.names)?;
+    if let Some(m) = &a.manifest {
+        manifest::free(m)?;
     }
     let files = files.iter().map(|f| open(f)).collect::<Res<Vec<File>>>()?;
     let start = Instant::now();
-    let p = fs::metadata(photo)
-        .map_err(|_| Usage(format!("Cannot find {photo}")))
-        .and_then(|m| {
-            if m.is_file() && m.len() <= pandora_photo::MAX_BYTES {
-                fs::read(photo).map_err(|e| Usage(format!("Cannot read {photo}: {e}")))
-            } else {
-                Err(Usage(format!("{photo} must be a file of at most 200 MB.")))
-            }
-        })
-        .and_then(|b| pandora_photo::open(&b).map_err(|e| Mistake(format!("{photo}: {e}"))))?;
-    let look = finish(&files, &a.set, &Exif::facts(p.exif.as_ref(), p.w, p.h), &a.photo)?;
-    let look = pandora_draw::Look::read(&look, p.w, p.h).map_err(Mistake)?;
-    let px = pandora_draw::draw(&pandora_draw::Photo::new(p.w, p.h, p.rgba), &look);
-    let bytes = pandora_photo::save(p.w, p.h, px, format, quality, p.exif.as_ref(), keep).map_err(Mistake)?;
-    fs::write(output, bytes).map_err(|e| Mistake(format!("Cannot write {output}: {e}")))?;
-    println!("{}: {} x {}, {:.1} s", safe(output), p.w, p.h, start.elapsed().as_secs_f32());
+    let bytes = read_photo(photo)?;
+    let s = Settings {
+        format,
+        quality,
+        colours,
+        bits,
+        keep,
+    };
+    let mut facts = Json::Null;
+    let (made, look) = make(
+        photo,
+        &bytes,
+        |known| {
+            facts = known.clone();
+            finish(&files, a, known)
+        },
+        &s,
+    )?;
+    fs::write(output, &made.bytes).map_err(|e| Mistake(format!("Cannot write {output}: {e}")))?;
+    println!("{}: {} x {}, {:.1} s", safe(output), made.w, made.h, start.elapsed().as_secs_f32());
+    if let Some(to) = &a.manifest {
+        let m = describe_edit(photo, &bytes, &files, look, &facts, manifest::output(output, &s, &made), &made)?;
+        fs::write(to, m).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
+        println!("{}: how it was made", safe(to));
+    }
     Ok(())
+}
+
+/// Never write over what a photo is made from.
+fn not_over(output: &str, names: &[String]) -> Res<()> {
+    if let Ok(there) = fs::canonicalize(output) {
+        if names.iter().any(|n| fs::canonicalize(n).is_ok_and(|n| n == there)) {
+            return Err(Usage(format!("{output} is one of the files you started with. Pick another name.")));
+        }
+    }
+    Ok(())
+}
+
+fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &Json, output: engine::manifest::Output, made: &manifest::Made) -> Res<String> {
+    let process = look["process"].as_u64().unwrap_or(1) as u8;
+    let masks = look["masks"].as_array().into_iter().flatten().filter_map(|m| {
+        Some((
+            m["name"].as_str()?.to_string(),
+            engine::Shape::read(&m["shape"])?,
+            m["look"].as_object()?.clone(),
+        ))
+    });
+    let name = file_name(photo);
+    let m = Manifest {
+        name: engine::to_name(name.rsplit_once('.').map_or(&name, |n| n.0)),
+        engine: env!("CARGO_PKG_VERSION").into(),
+        process,
+        photo: PhotoFile {
+            file: name,
+            sha256: sha256(bytes),
+            width: made.w as u32,
+            height: made.h as u32,
+            facts: Manifest::facts_from(facts),
+        },
+        files: files
+            .iter()
+            .map(|f| LookFile {
+                file: file_name(&f.name),
+                sha256: sha256(f.text.as_bytes()),
+            })
+            .collect(),
+        masks: masks.collect(),
+        look: look.as_object().cloned().unwrap_or_default(),
+        output,
+    };
+    let text = m.write();
+    // What is written down has to be what was drawn.
+    match Manifest::read(&text, "manifest") {
+        Ok(back) if back.same_look(&m) => Ok(text),
+        _ => Err(Mistake("The photo is ready, but its manifest could not be written.".into())),
+    }
 }
 
 fn describe(a: &Args, values: bool) -> Res<()> {
@@ -281,7 +374,7 @@ fn run(args: &[String]) -> Res<()> {
         // For the tests: how far two pictures differ, and a look from JSON on a photo.
         "test-compare" => return compare::compare(rest).map_err(Mistake),
         "test-draw" => return compare::draw(rest).map_err(Mistake),
-        "check" | "values" | "render" | "apply" => {}
+        "check" | "values" | "render" | "apply" | "reproduce" => {}
         _ => return Err(Usage(usage())),
     }
     let a = read_args(command, rest)?;
@@ -290,9 +383,18 @@ fn run(args: &[String]) -> Res<()> {
     }
     match command.as_str() {
         "apply" => apply(&a),
+        "reproduce" => match &a.names[..] {
+            [m, photo] => {
+                if let Some(to) = &a.output {
+                    not_over(to, &a.names)?;
+                }
+                manifest::reproduce(m, photo, a.output.as_deref())
+            }
+            _ => Err(Usage(usage())),
+        },
         "render" => {
             let files = a.names.iter().map(|f| open(f)).collect::<Res<Vec<File>>>()?;
-            let look = finish(&files, &a.set, &Json::Null, &a.photo)?;
+            let look = finish(&files, &a, &Json::Null)?;
             println!("{}", serde_json::to_string_pretty(&look).unwrap_or_default());
             Ok(())
         }
