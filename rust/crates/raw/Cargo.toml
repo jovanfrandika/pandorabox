@@ -1,0 +1,17 @@
+[package]
+name = "pandora-raw"
+description = "The sensor of a RAW photo -> its light, in colour. Everything that FlashRaw touches is here."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+# An exact version, because another one can develop a photo a little differently.
+flashraw = { version = "=0.7.2", default-features = false }
+pandora-colour = { path = "../colour" }
+pandora-raw-facts = { path = "../raw-facts" }
+
+[lints]
+workspace = true

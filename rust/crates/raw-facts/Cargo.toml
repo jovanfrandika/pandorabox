@@ -1,0 +1,11 @@
+[package]
+name = "pandora-raw-facts"
+description = "What the inside and the outside of the RAW sandbox agree on."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true

@@ -45,7 +45,7 @@ jobs:
   macos: # weekly: GitHub often has no Mac free, which would fail a pull request
     if: github.event_name == 'schedule'
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -86,7 +86,7 @@ jobs:
 
   rust: # builds the engine and the command, and tests them
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 60 # the sandbox for RAW photos is large, and built three times: to use, to test, to check
     strategy:
       fail-fast: false
       matrix:

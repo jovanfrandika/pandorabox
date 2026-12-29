@@ -1,5 +1,6 @@
 //! EXIF: read from the original, rebuilt from an allow-list. Maker notes,
 //! thumbnails and unknown tags are dropped. Every read is bounds-checked.
+use pandora_raw_facts::Reader;
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
 
@@ -37,66 +38,52 @@ enum Part {
     Gps,
 }
 
-struct Reader<'a> {
-    b: &'a [u8],
-    little: bool,
-}
-impl Reader<'_> {
-    fn u16(&self, at: usize) -> Option<u16> {
-        let b: [u8; 2] = self.b.get(at..at.checked_add(2)?)?.try_into().ok()?;
-        Some(if self.little { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
+fn directory(r: &Reader, at: usize, part: Part, out: &mut Exif) -> Option<()> {
+    if at < 8 {
+        return None;
     }
-    fn u32(&self, at: usize) -> Option<usize> {
-        let b: [u8; 4] = self.b.get(at..at.checked_add(4)?)?.try_into().ok()?;
-        Some(if self.little { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) } as usize)
-    }
-    fn directory(&self, at: usize, part: Part, out: &mut Exif) -> Option<()> {
-        if at < 8 {
-            return None;
+    for i in 0..r.u16(at)?.min(512) as usize {
+        let e = at + 2 + i * 12;
+        let (tag, kind, count, place) = (r.u16(e)?, r.u16(e + 2)?, r.u32(e + 4)?, r.u32(e + 8)?);
+        if part == Part::Main && (tag == 0x8769 || tag == 0x8825) {
+            directory(r, place, if tag == 0x8769 { Part::Exif } else { Part::Gps }, out);
+            continue;
         }
-        for i in 0..self.u16(at)?.min(512) as usize {
-            let e = at + 2 + i * 12;
-            let (tag, kind, count, place) = (self.u16(e)?, self.u16(e + 2)?, self.u32(e + 4)?, self.u32(e + 8)?);
-            if part == Part::Main && (tag == 0x8769 || tag == 0x8825) {
-                self.directory(place, if tag == 0x8769 { Part::Exif } else { Part::Gps }, out);
-                continue;
-            }
-            let (allowed, into) = match part {
-                Part::Main => (IFD0.contains(&tag), &mut out.main),
-                Part::Exif => (EXIF.contains(&tag) || tag == LENS_SERIAL, &mut out.exif),
-                Part::Gps => (tag <= 0x1f, &mut out.gps),
-            };
-            let (size, unit) = match kind {
-                1 | 2 | 7 => (1, 1),
-                3 => (2, 2),
-                4 | 9 | 11 => (4, 4),
-                5 | 10 => (8, 4),
-                12 => (8, 8),
-                _ => continue,
-            };
-            let len = count.saturating_mul(size);
-            if !allowed || len == 0 || len > MAX_VALUE || into.contains_key(&tag) {
-                continue;
-            }
-            let from = if len <= 4 { e + 8 } else { place };
-            let Some(data) = from.checked_add(len).and_then(|to| self.b.get(from..to)) else {
-                continue;
-            };
-            let mut data = data.to_vec();
-            if !self.little {
-                data.chunks_exact_mut(unit).for_each(<[u8]>::reverse);
-            }
-            into.insert(
-                tag,
-                Tag {
-                    kind,
-                    count: count as u32,
-                    data,
-                },
-            );
+        let (allowed, into) = match part {
+            Part::Main => (IFD0.contains(&tag), &mut out.main),
+            Part::Exif => (EXIF.contains(&tag) || tag == LENS_SERIAL, &mut out.exif),
+            Part::Gps => (tag <= 0x1f, &mut out.gps),
+        };
+        let (size, unit) = match kind {
+            1 | 2 | 7 => (1, 1),
+            3 => (2, 2),
+            4 | 9 | 11 => (4, 4),
+            5 | 10 => (8, 4),
+            12 => (8, 8),
+            _ => continue,
+        };
+        let len = count.saturating_mul(size);
+        if !allowed || len == 0 || len > MAX_VALUE || into.contains_key(&tag) {
+            continue;
         }
-        Some(())
+        let from = if len <= 4 { e + 8 } else { place };
+        let Some(data) = from.checked_add(len).and_then(|to| r.b.get(from..to)) else {
+            continue;
+        };
+        let mut data = data.to_vec();
+        if !r.little {
+            data.chunks_exact_mut(unit).for_each(<[u8]>::reverse);
+        }
+        into.insert(
+            tag,
+            Tag {
+                kind,
+                count: count as u32,
+                data,
+            },
+        );
     }
+    Some(())
 }
 
 fn number(t: Option<&Tag>) -> Option<f64> {
@@ -120,19 +107,17 @@ fn text(t: Option<&Tag>) -> Option<String> {
 impl Exif {
     /// From a TIFF block, as it is inside a JPEG or PNG.
     pub fn read(b: &[u8]) -> Option<Exif> {
-        let little = match b.get(..2)? {
-            b"II" => true,
-            b"MM" => false,
-            _ => return None,
-        };
-        let r = Reader { b, little };
+        let r = Reader::new(b)?;
         let mut out = Exif::default();
-        r.directory(r.u32(4)?, Part::Main, &mut out);
+        directory(&r, r.u32(4)?, Part::Main, &mut out);
         Some(out).filter(|o| *o != Exif::default())
     }
     /// How the camera was held; 1 is upright.
     pub fn orientation(&self) -> u8 {
         self.main.get(&0x0112).filter(|t| t.kind == 3).map_or(1, |t| t.data[0])
+    }
+    pub(crate) fn says_how(&self) -> bool {
+        self.main.get(&0x0112).is_some_and(|t| t.kind == 3)
     }
     pub fn has_location(&self) -> bool {
         self.gps.contains_key(&2) && self.gps.contains_key(&4)

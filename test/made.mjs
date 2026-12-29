@@ -104,6 +104,8 @@ export const MADE = {
   healed: { photo: `${app}/phone.jpg`, files: ['BUSY', 'LENS'], out: 'a.jpg', spots: SPOTS },
   painted: { photo: `${app}/phone.jpg`, files: ['BUSY', 'GEOMETRY'], out: 'a.jpg', brushes: BRUSHES },
   pipeline: { photo: `${app}/phone.jpg`, pipeline: 'examples/two-versions.yaml', output: 'print' },
+  raw: { photo: `${app}/raw.dng`, files: ['BUSY', 'examples/masks/spotlight.yaml'], out: 'a.png', more: ['--bits', '16'] },
+  'raw-old-process': { photo: `${app}/raw.dng`, files: ['examples/clean-raw.yaml'], out: 'a.png', more: ['--process', '1'] },
   'old-process': { photo: `${app}/picture.png`, files: ['examples/night-street.yaml', 'examples/masks/darken-sky.yaml'], out: 'a.jpg', more: ['--quality', '80'] },
 };
 

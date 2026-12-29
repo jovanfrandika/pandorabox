@@ -6,7 +6,7 @@ use pandora_colour::Space;
 use pandora_core::manifest::{file_name, Manifest, Output};
 use pandora_core::LIMITS;
 use pandora_draw::Deep;
-use pandora_photo::{Exif, Format, Keep};
+use pandora_photo::{DeepPicture, Exif, Format, Keep};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
@@ -83,13 +83,21 @@ pub fn pack(w: usize, h: usize, px: Vec<[u16; 4]>, colours: Space, s: &Settings,
     })
 }
 
+/// How it was opened, when that is not as it should be.
+pub fn tell(name: &str, p: &DeepPicture) {
+    if let Some(note) = p.note {
+        eprintln!("{}: {note}", crate::files::safe(name));
+    }
+}
+
 /// A manifest of jobs on a photo.
 fn make_jobs(name: &str, photo: &[u8], m: &Manifest, colours: Space, s: &Settings) -> Result<Made, Stop> {
     let mut p = pandora_photo::open_deep(photo).map_err(|e| Mistake(format!("{name}: {e}")))?;
     let (w, h) = (p.w, p.h);
+    tell(name, &p);
     let mut px = std::mem::take(&mut p.rgba);
     pandora_draw::heal(&mut px, w, h, &m.full_look()["heal"]);
-    let photo = Deep::new(w, h, p.space, px);
+    let photo = Deep::new(w, h, p.space, px).developed(p.raw);
     steps(photo, (w, h), &m.looks(), colours, m.output.long_side as usize, s, p.exif.as_ref())
 }
 
@@ -107,13 +115,14 @@ pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, S
     let wrong = |e: String| Mistake(format!("{name}: {e}"));
     let mut p = pandora_photo::open_deep(photo).map_err(wrong)?;
     let (w, h) = (p.w, p.h);
-    let size = (w, h);
-    let look = look(&Exif::facts(p.exif.as_ref(), w, h))?;
+    let size = p.original;
+    tell(name, &p);
+    let look = look(&p.facts())?;
     let (bytes, colours, pixels) = if look["process"] == 2 {
         let colours = s.colours.unwrap_or(if p.space == Space::Srgb { Space::Srgb } else { Space::P3 });
         let mut px = std::mem::take(&mut p.rgba);
         pandora_draw::heal(&mut px, w, h, &look["heal"]);
-        let photo = Deep::new(w, h, p.space, px);
+        let photo = Deep::new(w, h, p.space, px).developed(p.raw);
         let mut made = steps(photo, (w, h), std::slice::from_ref(&look), colours, 0, s, p.exif.as_ref())?;
         made.from = size;
         return Ok((made, look));
@@ -121,10 +130,15 @@ pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, S
         if s.colours.is_some_and(|c| c != Space::Srgb) || s.bits != 8 {
             return Err(Usage("P3 colours and 16 bits need \"process: 2\" in a file, or --process 2".into()));
         }
-        drop(p);
-        let p = pandora_photo::open(photo).map_err(wrong)?;
+        let raw = p.raw;
+        p.rgba = vec![]; // room for the next one
         let read = pandora_draw::Look::read(&look, w, h).map_err(Mistake)?;
-        let px = pandora_draw::draw(&pandora_draw::Photo::new(w, h, p.rgba), &read);
+        let px = if raw.is_some() {
+            let p = pandora_photo::open_raw(photo, Space::Srgb).map_err(wrong)?;
+            pandora_draw::draw(&pandora_draw::Photo::developed(w, h, p.rgba.into_flattened(), p.raw), &read)
+        } else {
+            pandora_draw::draw(&pandora_draw::Photo::new(w, h, pandora_photo::open(photo).map_err(wrong)?.rgba), &read)
+        };
         let pixels = sha256(&px);
         let bytes = pandora_photo::save(w, h, px, s.format, s.quality, p.exif.as_ref(), s.keep).map_err(Mistake)?;
         (bytes, Space::Srgb, pixels)

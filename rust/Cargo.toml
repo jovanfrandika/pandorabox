@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/colour", "crates/core", "crates/draw", "crates/photo", "crates/cli", "crates/ffi"]
+members = ["crates/colour", "crates/core", "crates/draw", "crates/photo", "crates/cli", "crates/ffi", "crates/raw", "crates/raw-box", "crates/raw-broken", "crates/raw-facts", "crates/raw-guest"]
 
 [workspace.package]
-version = "0.15.0"
+version = "0.16.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false

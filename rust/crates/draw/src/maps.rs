@@ -3,15 +3,49 @@ use half::f16;
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
-pub struct Photo {
-    pub w: usize,
-    pub h: usize,
-    /// RGBA, one buffer per mip level.
-    pub levels: Vec<(usize, usize, Vec<u8>)>,
+/// One number of a pixel: 8 bits, or 16 for RAW.
+pub trait Sample: Copy + Default + Send + Sync + Into<f32> {
+    const MOST: f32;
+    fn near(v: f32) -> Self;
+    fn byte(self) -> u8;
+}
+impl Sample for u8 {
+    const MOST: f32 = 255.0;
+    fn near(v: f32) -> u8 {
+        (v + 0.5) as u8
+    }
+    fn byte(self) -> u8 {
+        self
+    }
+}
+impl Sample for u16 {
+    const MOST: f32 = 65535.0;
+    fn near(v: f32) -> u16 {
+        (v + 0.5) as u16
+    }
+    fn byte(self) -> u8 {
+        (self >> 8) as u8
+    }
 }
 
-impl Photo {
-    pub fn new(w: usize, h: usize, rgba: Vec<u8>) -> Self {
+pub struct Photo<T = u8> {
+    pub w: usize,
+    pub h: usize,
+    /// For RAW, how much brighter it starts. Its numbers are gamma 2.2.
+    pub raw: Option<f32>,
+    /// RGBA, one buffer per mip level.
+    pub levels: Vec<(usize, usize, Vec<T>)>,
+}
+
+impl Photo<u16> {
+    /// The pixels of `open_raw`, in the colours of sRGB.
+    pub fn developed(w: usize, h: usize, rgba: Vec<u16>, raw: Option<f32>) -> Self {
+        Photo { raw, ..Photo::new(w, h, rgba) }
+    }
+}
+
+impl<T: Sample> Photo<T> {
+    pub fn new(w: usize, h: usize, rgba: Vec<T>) -> Self {
         let mut levels = vec![(w, h, rgba)];
         while let Some((lw, lh, px)) = levels.last() {
             if *lw == 1 && *lh == 1 {
@@ -20,7 +54,7 @@ impl Photo {
             let next = halve(*lw, *lh, px);
             levels.push(next);
         }
-        Photo { w, h, levels }
+        Photo { w, h, raw: None, levels }
     }
     /// The photo at w x h as RGB floats, from the next larger mip level.
     pub fn small(&self, w: usize, h: usize) -> Vec<f32> {
@@ -29,14 +63,27 @@ impl Photo {
             l += 1;
         }
         let (lw, lh, px) = &self.levels[l];
-        let rgb: Vec<f32> = px.chunks_exact(4).flat_map(|p| [0, 1, 2].map(|c| (p[c] as f64 / 255.0) as f32)).collect();
-        shrink(rgb, *lw, *lh, w, h)
+        let most = f64::from(T::MOST);
+        let rgb = px
+            .chunks_exact(4)
+            .flat_map(|p| [0, 1, 2].map(|c| (f64::from(p[c].into()) / most) as f32))
+            .collect();
+        let mut out = shrink(rgb, *lw, *lh, w, h);
+        let gain = self.gain();
+        if gain != 1.0 {
+            out.iter_mut().for_each(|v| *v *= gain);
+        }
+        out
+    }
+    /// From the kept numbers to those of the photo as it starts.
+    pub(crate) fn gain(&self) -> f32 {
+        self.raw.map_or(1.0, |base| pandora_colour::pow(base, 1.0 / 2.2))
     }
     #[inline]
     pub fn at(&self, x: isize, y: isize) -> [f32; 3] {
         let (w, h, px) = &self.levels[0];
         let i = (y.clamp(0, *h as isize - 1) as usize * w + x.clamp(0, *w as isize - 1) as usize) * 4;
-        [0, 1, 2].map(|c| px[i + c] as f32 / 255.0)
+        [0, 1, 2].map(|c| px[i + c].into() / T::MOST)
     }
     /// Bilinear, like a texture; u and v in 0..1.
     pub fn sample(&self, level: usize, u: f32, v: f32) -> [f32; 3] {
@@ -44,7 +91,7 @@ impl Photo {
         let (x0, x1, fx) = ends(u, *w);
         let (y0, y1, fy) = ends(v, *h);
         [0, 1, 2].map(|c| {
-            let p = |x: usize, y: usize| px[(y * w + x) * 4 + c] as f32 / 255.0;
+            let p = |x: usize, y: usize| px[(y * w + x) * 4 + c].into() / T::MOST;
             lerp(lerp(p(x0, y0), p(x1, y0), fx), lerp(p(x0, y1), p(x1, y1), fx), fy)
         })
     }
@@ -63,9 +110,9 @@ pub(crate) fn ends(u: f32, n: usize) -> (usize, usize, f32) {
     (c(f), c(f + 1.0), x - f)
 }
 
-fn halve(w: usize, h: usize, px: &[u8]) -> (usize, usize, Vec<u8>) {
+fn halve<T: Sample>(w: usize, h: usize, px: &[T]) -> (usize, usize, Vec<T>) {
     let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-    let mut out = vec![0; nw * nh * 4];
+    let mut out = vec![T::default(); nw * nh * 4];
     for y in 0..nh {
         for x in 0..nw {
             // Halfway between the pixels it covers, as a bilinear lookup would.
@@ -75,9 +122,9 @@ fn halve(w: usize, h: usize, px: &[u8]) -> (usize, usize, Vec<u8>) {
             let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
             let (fx, fy) = (sx - x0 as f32, sy - y0 as f32);
             for c in 0..4 {
-                let p = |x: usize, y: usize| px[(y * w + x) * 4 + c] as f32;
+                let p = |x: usize, y: usize| px[(y * w + x) * 4 + c].into();
                 let v = lerp(lerp(p(x0, y0), p(x1, y0), fx), lerp(p(x0, y1), p(x1, y1), fx), fy);
-                out[(y * nw + x) * 4 + c] = (v + 0.5) as u8;
+                out[(y * nw + x) * 4 + c] = T::near(v);
             }
         }
     }
@@ -219,7 +266,7 @@ pub(crate) fn js_round(v: f64) -> usize {
     (v + 0.5).floor().max(1.0) as usize
 }
 
-pub fn surroundings(photo: &Photo) -> Surroundings {
+pub fn surroundings<T: Sample>(photo: &Photo<T>) -> Surroundings {
     let at = |side: f64| {
         let k = (side / photo.w.max(photo.h) as f64).min(1.0);
         (js_round(photo.w as f64 * k), js_round(photo.h as f64 * k))

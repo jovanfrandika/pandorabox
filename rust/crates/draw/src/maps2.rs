@@ -1,13 +1,16 @@
 //! Process 2: the photo in the colours of its file, and its surroundings maps.
 use crate::maps::{box_min, ends, guided, js_round, lerp, shrink, Map};
 use half::f16;
-use pandora_colour::{between, decode, dot, log2, times, Space, LUMA, V3};
+use pandora_colour::{between, decode, dot, log2, pow, times, Space, LUMA, V3};
 
 /// Upright pixels, 16 bits per colour with the sRGB curve, in the colours of `space`.
+/// Those of a RAW photo have gamma 2.2 instead, and are darker than the photo is.
 pub struct Deep {
     pub w: usize,
     pub h: usize,
     pub space: Space,
+    /// For RAW, how much brighter it starts.
+    pub raw: Option<f32>,
     /// RGBA, one buffer per mip level.
     levels: Vec<(usize, usize, Vec<[u16; 4]>)>,
 }
@@ -22,7 +25,26 @@ impl Deep {
             let next = halve(*lw, *lh, px);
             levels.push(next);
         }
-        Deep { w, h, space, levels }
+        Deep {
+            w,
+            h,
+            space,
+            raw: None,
+            levels,
+        }
+    }
+    /// The same photo, with what `open_deep` says about it as RAW.
+    pub fn developed(mut self, raw: Option<f32>) -> Self {
+        self.raw = raw;
+        self
+    }
+    /// The numbers of a pixel -> light.
+    #[inline]
+    pub(crate) fn light(&self, c: V3) -> V3 {
+        match self.raw {
+            Some(gain) => c.map(|v| pow(v, 2.2) * gain),
+            None => c.map(decode),
+        }
     }
     pub fn alpha(&self, x: usize, y: usize) -> u16 {
         self.levels[0].2[y * self.w + x][3]
@@ -135,7 +157,7 @@ pub fn around(photo: &Deep) -> Around {
         photo
             .small(w, h)
             .chunks_exact(3)
-            .map(|p| times(&m, [p[0], p[1], p[2]].map(decode)).map(|v| v.max(0.0)))
+            .map(|p| times(&m, photo.light([p[0], p[1], p[2]])).map(|v| v.max(0.0)))
             .collect()
     };
     let half4 = |v: [f32; 4]| v.map(|x| f16::from_f32(x).to_f32());

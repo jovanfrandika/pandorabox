@@ -1,0 +1,32 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: raw
+spec:
+  engine: "0.16.0"
+  process: 1
+  photo:
+    file: "raw.dng"
+    sha256: "65fb96831453691170641c2f71e3ab5ca36ee2f099696f363a23311d2fe64966"
+    width: 128
+    height: 64
+    iso: 6400
+    aperture: 1.8
+    shutter: 0.004
+    focalLength: 85
+  files: # where the look came from
+    - file: "clean-raw.yaml"
+      sha256: "62b45d2874edb350bff2f98acba57850b6e6ed542bec906a7d21319e9efed3b9"
+  look:
+    clarity: 5
+    sharpen: 35
+    noise: 48
+    noiseColour: 58
+  output:
+    file: "a.png"
+    format: png
+    colours: srgb
+    bits: 8
+    keep: nothing
+    sha256: "d6262554e5e536b811d96b17cd4ea01282dd190f8067da6d5a4ca8ad670c50a8"
+    pixels: "905ab3ff35c3697c263d79a5bd5155109d167bd27a58a38714c2b344747b60d2"

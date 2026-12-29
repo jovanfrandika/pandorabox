@@ -200,3 +200,64 @@ fn a_curve_of_one_colour_leaves_the_others_alone() {
     let c = run(8, 8, Space::P3, Space::P3, look, |_, _| [1.0, 0.0, 0.0])[9];
     assert!(c[0] > 0.98 && c[1] < 0.03, "{c:?}");
 }
+
+/// The same light as a RAW photo keeps it: gamma 2.2, and `gain` times darker.
+fn raw(gain: f32, look: Value, px: &[V3]) -> Vec<V3> {
+    let own = px.iter().map(|c| {
+        let [r, g, b] = c.map(|v| ((v / gain).powf(1.0 / 2.2) * 65535.0 + 0.5) as u16);
+        [r, g, b, 65535]
+    });
+    let photo = Deep::new(px.len(), 1, Space::Wide, own.collect()).developed(Some(gain));
+    let out = draw2(&photo, &Look2::read(&look, px.len(), 1).unwrap(), Space::Srgb);
+    out.iter().map(|p| [0, 1, 2].map(|c| f32::from(p[c]) / 65535.0)).collect()
+}
+
+#[test]
+fn raw_photos_are_developed() {
+    let greys: Vec<V3> = [0.0, 0.01, 0.05, 0.18, 0.5, 1.0].map(|v| [v; 3]).into();
+    // Without room above white only the curve of a sensor is on it.
+    for (own, out) in greys.iter().zip(raw(1.0, json!({}), &greys)) {
+        let g = encode(own[0]).powf(1.75);
+        let want = g + 0.35 * g * g * (1.0 - g);
+        assert!(out.iter().all(|v| (v - want).abs() < 0.002), "{own:?}: {out:?}, not {want}");
+    }
+    // A part of what is above white is seen, and less highlights brings back more.
+    let bright: Vec<V3> = [0.9, 1.5, 2.5, 3.9].map(|v| [v; 3]).into();
+    let (plain, less) = (raw(4.0, json!({}), &bright), raw(4.0, json!({ "highlights": -100 }), &bright));
+    let apart = |p: &[V3]| p[3][0] - p[0][0];
+    assert!(plain[0][0] < plain[1][0] && plain[1][0] < 1.0, "{plain:?}");
+    assert!(less.windows(2).all(|p| p[1][0] > p[0][0]) && apart(&less) > apart(&plain), "{less:?}");
+    // A look goes on top of it.
+    let more = raw(1.0, json!({ "contrast": 50 }), &greys);
+    let usual = raw(1.0, json!({}), &greys);
+    assert!(more[2][0] < usual[2][0] && more[4][0] > usual[4][0], "{more:?} {usual:?}");
+}
+
+#[test]
+fn raw_photos_with_the_old_process() {
+    use pandora_draw::{draw, Look, Photo};
+    let run = |gain: f32, look: Value| {
+        let light = [0.01f32, 0.18, 0.9, 1.5, 3.9];
+        let px = light.iter().flat_map(|v| {
+            let v = ((v / gain).powf(1.0 / 2.2).min(1.0) * 65535.0 + 0.5) as u16;
+            [v, v, v, 65535]
+        });
+        let photo = Photo::developed(light.len(), 1, px.collect(), Some(gain));
+        draw(&photo, &Look::read(&look, light.len(), 1).unwrap())
+            .chunks(4)
+            .map(|p| p[0])
+            .collect::<Vec<_>>()
+    };
+    let g = |v: f32| {
+        let g = v.powf(1.75 / 2.2);
+        ((g + 0.35 * g * g * (1.0 - g)) * 255.0 + 0.5) as u8
+    };
+    let plain = run(4.0, json!({}));
+    assert!(
+        (0..3).all(|i| plain[i].abs_diff(g([0.01, 0.18, 0.9][i])) <= 1) && plain[3..] == [255, 255],
+        "{plain:?}"
+    );
+    // What was white has detail again.
+    let less = run(4.0, json!({ "highlights": -70 }));
+    assert!(less[3] < 250 && less[4] < 250 && less[3] != less[4], "{less:?}");
+}

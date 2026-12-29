@@ -36,10 +36,45 @@ test('apply: a photo and Pandora files in, a new photo out', () => {
       [[...all, '-o', 'no.gif'], 2, /\.jpg or \.png/], [[...all, '-o', './in.jpg'], 2, /one of the files you started with/],
       [[...all, '-o', 'no.jpg', '--quality', '0'], 2, /1 to 100/], [[...all, '-o', 'no.jpg', '--keep', 'x'], 2, /no-location/],
       [['apply', 'gone.jpg', 'look.yaml', '-o', 'no.jpg'], 2, /Cannot find gone\.jpg/], [['apply', 'in.jpg', 'gone.yaml', '-o', 'no.jpg'], 2, /Cannot find gone\.yaml/],
-      [['apply', 'text.jpg', 'look.yaml', '-o', 'no.jpg'], 1, /JPEG or PNG/], [['apply', 'in.jpg', 'bad.yaml', '-o', 'no.jpg'], 1, /bad\.yaml:7:5 .*Did you mean "contrast"/],
+      [['apply', 'text.jpg', 'look.yaml', '-o', 'no.jpg'], 1, /JPEG, PNG or RAW/], [['apply', 'in.jpg', 'bad.yaml', '-o', 'no.jpg'], 1, /bad\.yaml:7:5 .*Did you mean "contrast"/],
       [[...all, '-o', 'nowhere/no.jpg'], 1, /Cannot write/],
     ]) { r = run(...args); assert.equal(r.status, status, args.join(' ')); assert.match(r.stderr, message); }
     assert.ok(!existsSync(join(dir, 'no.jpg')), 'nothing is written after a mistake');
     assert.deepEqual(readFileSync(join(dir, 'in.jpg')), before);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test('RAW photos: the same commands, and what the camera wrote', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pandorabox-'));
+  const run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
+  try {
+    copyFileSync(join(app, 'raw.dng'), join(dir, 'in.dng'));
+    // Only a RAW photo from this camera gets through.
+    const facts = 'if((photo.raw ?? false) && photo.iso >= 6400 && contains(photo.lens, "85mm") && (photo.width ?? 0) == 128, 20, 1 / 0)';
+    writeFileSync(join(dir, 'new.yaml'), file(`process: 2\nlook:\n  exposure: = ${facts}\n  highlights: -50\n`, 'new'));
+    writeFileSync(join(dir, 'old.yaml'), file(`look:\n  exposure: = ${facts}\n  highlights: -50\n  clarity: 20\n`, 'old'));
+    for (const name of ['new', 'old']) {
+      let r = run('apply', 'in.dng', `${name}.yaml`, '-o', `${name}.png`, '--manifest', `${name}-made.yaml`, '--keep', 'all');
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stdout, /: 128 x 64/);
+      assert.equal(r.stderr, '');
+      assert.match(readFileSync(join(dir, `${name}-made.yaml`), 'utf8'), /iso: 6400/);
+      r = run('reproduce', `${name}-made.yaml`, 'in.dng');
+      assert.match(r.stdout, /The same file, to the last byte/, r.stderr);
+    }
+    // More colours than sRGB has, unless something else is asked for.
+    assert.match(readFileSync(join(dir, 'new-made.yaml'), 'utf8'), /colours: p3/);
+    writeFileSync(join(dir, 'lift.yaml'), file('process: 2\nlook:\n  exposure: = if(photo.raw ?? false, 20, 0)\n', 'lift'));
+    writeFileSync(join(dir, 'pipe.yaml'), file('jobs:\n  one:\n    when: = photo.raw ?? false\n    use: [lift.yaml]\n  two:\n    from: one\n    use: [lift.yaml]\noutputs:\n  a: { from: one, format: png }\n  b: { from: two, bits: 16, format: png }\n', 'pipe', 'Pipeline'));
+    const r = run('run', 'pipe.yaml', 'in.dng', '-o', '.', '--manifests');
+    assert.equal(r.status, 0, r.stderr);
+    for (const n of ['a', 'b']) assert.match(run('reproduce', `in-${n}.yaml`, 'in.dng').stdout, /The same file, to the last byte/);
+    // One job alone is the same as apply.
+    assert.deepEqual(run('apply', 'in.dng', 'lift.yaml', '-o', 'c.png').status, 0);
+    assert.deepEqual(readFileSync(join(dir, 'in-a.png')), readFileSync(join(dir, 'c.png')));
+    // Half a file is not a photo.
+    writeFileSync(join(dir, 'half.dng'), readFileSync(join(dir, 'in.dng')).subarray(0, 9000));
+    const bad = run('apply', 'half.dng', 'new.yaml', '-o', 'no.png');
+    assert.equal(bad.status, 1); assert.match(bad.stderr, /damaged/);
   } finally { rmSync(dir, { recursive: true }); }
 });

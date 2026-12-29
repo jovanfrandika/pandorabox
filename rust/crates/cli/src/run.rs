@@ -229,7 +229,8 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
     let bytes = read_photo(photo)?;
     let mut open = pandora_photo::open_deep(&bytes).map_err(|e| Mistake(format!("{photo}: {e}")))?;
     let (w, h) = (open.w, open.h);
-    let mut facts = Exif::facts(open.exif.as_ref(), w, h);
+    crate::manifest::tell(photo, &open);
+    let mut facts = open.facts();
     if let (Some(f), Some(said)) = (facts.as_object_mut(), said.as_object()) {
         f.extend(said.clone());
     }
@@ -242,8 +243,8 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
         photo: PhotoFile {
             file: name.clone(),
             sha256: sha256(&bytes),
-            width: w as u32,
-            height: h as u32,
+            width: open.original.0 as u32,
+            height: open.original.1 as u32,
             facts: Manifest::facts_from(&facts),
         },
         facts,
@@ -254,7 +255,7 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
     };
     let px = std::mem::take(&mut open.rgba);
     let first = Here {
-        input: Rc::new(Deep::new(w, h, open.space, px)),
+        input: Rc::new(Deep::new(w, h, open.space, px).developed(open.raw)),
         size: (w, h),
         look: None,
         steps: vec![],

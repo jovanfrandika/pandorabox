@@ -1,7 +1,7 @@
 //! The fragment shader of renderer.js, pixel by pixel. Names follow the shader.
-//! Not here: crop and lens (geometry), spots, brush masks and RAW.
+//! Not here: crop and lens (geometry), spots and brush masks.
 use crate::look::{Look, Mask, Shape, MASKED};
-use crate::maps::{lerp, surroundings, Photo, Surroundings};
+use crate::maps::{lerp, surroundings, Photo, Sample, Surroundings};
 use pandora_colour::{cos, exp, exp2, pow, sin};
 use rayon::prelude::*;
 
@@ -97,14 +97,14 @@ fn grain_noise(x: f32, y: f32) -> f32 {
     lerp(lerp(hash(u, v), hash(u + 1, v), fx), lerp(hash(u, v + 1), hash(u + 1, v + 1), fx), fy)
 }
 
-struct Draw<'a> {
-    photo: &'a Photo,
+struct Draw<'a, T> {
+    photo: &'a Photo<T>,
     look: &'a Look,
     around: Option<Surroundings>,
     side: [f32; 2],
 }
 
-impl Draw<'_> {
+impl<T: Sample> Draw<'_, T> {
     fn denoise(&self, x: isize, y: isize, uv: [f32; 2], mut c: V3) -> V3 {
         let (noise, colour) = (self.look.noise, self.look.noise_colour);
         let mut l = dot(c, LUMA);
@@ -178,7 +178,9 @@ impl Draw<'_> {
 
     fn local(&self, s: &Surroundings, uv: [f32; 2], c: V3, texture: f32, clarity: f32, dehaze: f32) -> V3 {
         let (wide, fine) = (s.coarse.sample(uv[0], uv[1]), s.fine.sample(uv[0], uv[1]));
-        let (mut q, i) = (c, dot(c, LUMA));
+        let gain = self.photo.gain();
+        let mut q = c.map(|v| v * gain);
+        let i = dot(q, LUMA);
         let r1 = (i + 0.03) / ((fine[0] * i + fine[1]).max(0.0) + 0.03);
         let r2 = (i + 0.03) / ((wide[0] * i + wide[1]).max(0.0) + 0.03);
         if dehaze != 0.0 {
@@ -193,7 +195,7 @@ impl Draw<'_> {
         let k1 = texture * if texture > 0.0 { 1.6 } else { 0.9 };
         let k2 = clarity * if clarity > 0.0 { 1.1 } else { 0.7 };
         let g = (pow(r1, k1) * pow(r2, k2)).clamp(0.25, 4.0);
-        q.map(|v| v * g)
+        q.map(|v| v * g / gain)
     }
 
     fn pixel(&self, x: usize, y: usize) -> V3 {
@@ -232,9 +234,26 @@ impl Draw<'_> {
         }
 
         // Exposure and white balance in linear light.
-        let gain = exp2(exposure * 2.0);
+        let base = p.raw.unwrap_or(1.0);
+        let gain = base * exp2(exposure * 2.0);
         let balance = [1.0 + temperature * 0.3 + tint * 0.1, 1.0 - tint * 0.2, 1.0 - temperature * 0.3 + tint * 0.1];
         c = [0, 1, 2].map(|i| pow((pow(c[i], 2.2) * gain * balance[i]).max(0.0), 1.0 / 2.2));
+
+        // RAW keeps highlights above white. Less highlights pulls them back.
+        if base > 1.0 && highlights < 0.0 {
+            let (most, m) = (pow(base, 1.0 / 2.2), top(c));
+            if m > 0.6 {
+                let k = lerp(1.0, (0.6 + 0.4 * (m.min(most) - 0.6) / (most - 0.6)) / m, -highlights);
+                c = c.map(|v| v * k);
+            }
+        }
+        // The numbers of a sensor are flat.
+        if p.raw.is_some() {
+            c = c.map(|v| {
+                let v = pow(v.clamp(0.0, 1.0), 1.75);
+                v + 0.35 * v * v * (1.0 - v)
+            });
+        }
 
         // Tone.
         c = c.map(|v| pow(v.clamp(0.0, 1.0), 1.0 - l.brightness * 0.5));
@@ -299,7 +318,7 @@ impl Draw<'_> {
 }
 
 /// The finished picture as RGBA bytes.
-pub fn draw(photo: &Photo, look: &Look) -> Vec<u8> {
+pub fn draw<T: Sample>(photo: &Photo<T>, look: &Look) -> Vec<u8> {
     // Texture, clarity and dehaze: numbers 9 to 11.
     let local = std::iter::once(&look.main)
         .chain(look.masks.iter().map(|m| &m.delta))
@@ -318,7 +337,7 @@ pub fn draw(photo: &Photo, look: &Look) -> Vec<u8> {
             for i in 0..3 {
                 o[i] = (c[i].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
             }
-            o[3] = photo.levels[0].2[(y * photo.w + x) * 4 + 3];
+            o[3] = photo.levels[0].2[(y * photo.w + x) * 4 + 3].byte();
         }
     });
     out

@@ -1,4 +1,5 @@
-use pandora_photo::{open, save, Exif, Format, Keep};
+use pandora_colour::Space;
+use pandora_photo::{open, open_deep, open_raw, save, Exif, Format, Keep};
 
 const PHONE: &[u8] = include_bytes!("../../cli/tests/app/phone.jpg");
 const PICTURE: &[u8] = include_bytes!("../../cli/tests/app/picture.png");
@@ -118,6 +119,258 @@ fn a_huge_picture_is_refused_before_it_takes_memory() {
     assert!(open(&b).err().unwrap().contains("too large"));
 }
 
+/// What a made-up camera writes: a DNG of w x h with 16 bits per place on its sensor.
+struct Dng {
+    w: u32,
+    h: u32,
+    turned: u16,
+    /// 1: as they are. Others are unknown.
+    packed: u16,
+    /// The one that is upright, for programs that cannot read the sensor.
+    preview: &'static [u8],
+    dots: Vec<u16>,
+}
+impl Dng {
+    /// at: red, green and blue of a place, 0 to 1.
+    fn new(w: u32, h: u32, at: impl Fn(u32, u32) -> [f64; 3]) -> Dng {
+        let dot = |i| {
+            let (x, y) = (i % w, i / w);
+            (at(x, y)[(x % 2 + y % 2) as usize] * 65535.0).round() as u16
+        };
+        Dng {
+            w,
+            h,
+            turned: 1,
+            packed: 1,
+            preview: &[],
+            dots: (0..w * h).map(dot).collect(),
+        }
+    }
+    fn write(&self) -> Vec<u8> {
+        type Tag = (u16, u16, u32, Vec<u8>);
+        let short = |t: u16, v: &[u16]| -> Tag { (t, 3, v.len() as u32, v.iter().flat_map(|v| v.to_le_bytes()).collect()) };
+        let long = |t: u16, v: u32| -> Tag { (t, 4, 1, v.to_le_bytes().into()) };
+        let bytes = |t: u16, kind: u16, v: &[u8]| -> Tag { (t, kind, v.len() as u32, v.into()) };
+        let parts = |t: u16, kind: u16, v: &[i32]| -> Tag {
+            let v: Vec<u8> = v.iter().flat_map(|v| [v.to_le_bytes(), 10_000i32.to_le_bytes()].concat()).collect();
+            (t, kind, v.len() as u32 / 8, v)
+        };
+        // A directory at `at`, and what does not fit in it right after.
+        let dir = |at: usize, tags: &[Tag]| {
+            let mut out = (tags.len() as u16).to_le_bytes().to_vec();
+            let mut own: Vec<u8> = vec![];
+            for (t, kind, count, v) in tags {
+                out.extend([&t.to_le_bytes()[..], &kind.to_le_bytes(), &count.to_le_bytes()].concat());
+                if v.len() <= 4 {
+                    out.extend([&v[..], &[0; 4][v.len()..]].concat());
+                } else {
+                    out.extend(((at + 6 + tags.len() * 12 + own.len()) as u32).to_le_bytes());
+                    own.extend(v);
+                    own.resize(own.len() + own.len() % 2, 0);
+                }
+            }
+            out.extend([0; 4]);
+            out.extend(own);
+            out
+        };
+        let make = |exif: usize, sensor: usize, preview: usize, dots: usize| {
+            let own = [
+                long(254, 0),
+                long(256, self.w),
+                long(257, self.h),
+                short(258, &[16]),
+                short(259, &[self.packed]),
+                short(262, &[32803]),
+                long(273, dots as u32),
+                short(277, &[1]),
+                long(278, self.h),
+                long(279, self.dots.len() as u32 * 2),
+                short(33421, &[2, 2]),
+                bytes(33422, 1, &[0, 1, 1, 2]),
+                long(50717, 65535),
+            ];
+            let mut camera = vec![
+                bytes(271, 2, b"Testcam\0"),
+                bytes(272, 2, b"R-1\0"),
+                short(274, &[self.turned]),
+                long(0x8769, exif as u32),
+                bytes(50706, 1, &[1, 4, 0, 0]),
+                bytes(50708, 2, b"Testcam R-1\0"),
+                // From the eye's colours to those of sRGB: this sensor sees like a screen.
+                parts(50721, 10, &[32406, -15372, -4986, -9689, 18758, 415, 557, -2040, 10570]),
+                parts(50728, 5, &[10_000; 3]),
+                short(50778, &[21]),
+            ];
+            // The sensor is beside the preview, or in its place when there is none.
+            if self.preview.is_empty() {
+                camera.extend(own.clone());
+            } else {
+                camera.extend([
+                    long(254, 1),
+                    long(256, 160),
+                    long(257, 240),
+                    short(258, &[8, 8, 8]),
+                    short(259, &[7]),
+                    short(262, &[6]),
+                    long(273, preview as u32),
+                    short(277, &[3]),
+                    long(278, 240),
+                    long(279, self.preview.len() as u32),
+                    long(330, sensor as u32),
+                ]);
+            }
+            camera.sort_by_key(|t| t.0);
+            let first = dir(8, &camera);
+            let second = dir(
+                8 + first.len(),
+                &[
+                    parts(0x829a, 5, &[40]),
+                    parts(0x829d, 5, &[18_000]),
+                    short(0x8827, &[6400]),
+                    parts(0x920a, 5, &[850_000]),
+                    bytes(0xa434, 2, b"85mm\0"),
+                ],
+            );
+            let third = dir(8 + first.len() + second.len(), &own);
+            let ends = [8 + first.len(), 8 + first.len() + second.len(), 8 + first.len() + second.len() + third.len()];
+            ([&b"II*\0\x08\0\0\0"[..], &first, &second, &third].concat(), ends)
+        };
+        let [exif, sensor, preview] = make(0, 0, 0, 0).1;
+        let dots = preview + self.preview.len() + self.preview.len() % 2;
+        let mut out = make(exif, sensor, preview, dots).0;
+        out.extend(self.preview);
+        out.resize(dots, 0);
+        out.extend(self.dots.iter().flat_map(|v| v.to_le_bytes()));
+        out
+    }
+}
+
+/// Eight colours side by side, darker towards the bottom.
+fn patches(x: u32, y: u32) -> [f64; 3] {
+    let c = [
+        [0.5, 0.5, 0.5],
+        [0.6, 0.1, 0.1],
+        [0.1, 0.6, 0.1],
+        [0.1, 0.1, 0.6],
+        [0.6, 0.6, 0.1],
+        [0.1, 0.6, 0.6],
+        [0.6, 0.1, 0.6],
+        [0.02, 0.02, 0.02],
+    ];
+    c[(x / 16) as usize % 8].map(|v| v * if y < 32 { 1.0 } else { 0.25 })
+}
+
+/// The colours in the middle of the patches, and what LibRaw 0.22 in the app
+/// (libraw-wasm 1.6.0) makes of the same file.
+#[test]
+fn raw_photos_start_as_in_the_app() {
+    let dng = Dng::new(128, 64, patches).write();
+    let (grey, dark) = ([[55923; 3], [39699; 3]], [[21909; 3], [11686; 3]]);
+    let wide = [
+        [[53489, 40476, 38189], [37722, 26771, 24734]],
+        [[48043, 57411, 41206], [33237, 40899, 27412]],
+        [[39414, 37947, 57123], [25827, 24515, 40667]],
+        [[57846, 58211, 41802], [41248, 41542, 27932]],
+        [[48975, 57546, 58155], [34011, 41007, 41496]],
+        [[54137, 40917, 57320], [38250, 27159, 40825]],
+    ];
+    let (hi, lo) = ([58340, 41645], [37377, 23996]);
+    let on = |r: bool, g: bool, b: bool| [0, 1].map(|k| [r, g, b].map(|on| if on { hi[k] } else { lo[k] }));
+    let narrow = [
+        on(true, false, false),
+        on(false, true, false),
+        on(false, false, true),
+        on(true, true, false),
+        on(false, true, true),
+        on(true, false, true),
+    ];
+    for (space, colours) in [(Space::Wide, wide), (Space::Srgb, narrow)] {
+        let p = open_raw(&dng, space).unwrap();
+        assert!((p.w, p.h) == (128, 64) && p.space == space && p.note.is_none());
+        // 1% of the picture is white with this: its brightest colour is 0.6.
+        assert!(p.raw.is_some_and(|g| (1.26..1.30).contains(&g)), "{:?}", p.raw);
+        for (x, want) in std::iter::once(grey).chain(colours).chain([dark]).enumerate() {
+            for (k, y) in [16, 48].into_iter().enumerate() {
+                let got = p.rgba[y * 128 + x * 16 + 8];
+                assert!(
+                    (0..3).all(|c| got[c].abs_diff(want[k][c]) <= 30) && got[3] == 65535,
+                    "{x} {k}: {got:?}, not {:?}",
+                    want[k]
+                );
+            }
+        }
+    }
+    let p = open_deep(&dng).unwrap();
+    assert_eq!(p.space, Space::Wide);
+    let f = p.facts();
+    assert!(f["raw"] == true && f["iso"] == 6400.0 && f["shutter"] == 0.004 && f["aperture"] == 1.8 && f["focalLength"] == 85.0);
+    assert!(f["camera"] == "Testcam R-1" && f["lens"] == "85mm" && f["width"] == 128 && f["height"] == 64);
+    // 8 bits are for other photos.
+    assert!(open(&dng).is_err() && open_deep(PICTURE).unwrap().facts()["raw"] == false);
+}
+
+#[test]
+fn raw_photos_are_turned_upright() {
+    let bright = |x: u32, y: u32| [if x < 16 && y < 16 { 0.7 } else { 0.1 }; 3];
+    // Where the bright corner of the sensor goes.
+    for (turned, w, right, bottom) in [(1, 64, false, false), (3, 64, true, true), (6, 48, true, false), (8, 48, false, true)] {
+        let mut d = Dng::new(64, 48, bright);
+        d.turned = turned;
+        let p = open_deep(&d.write()).unwrap();
+        assert_eq!((p.w, p.h), (w, 112 - w), "{turned}");
+        let at = |x: usize, y: usize| p.rgba[y * p.w + x][1] > 40_000;
+        for (r, b) in [(false, false), (true, false), (false, true), (true, true)] {
+            let there = at(if r { p.w - 8 } else { 8 }, if b { p.h - 8 } else { 8 });
+            assert_eq!(there, (r, b) == (right, bottom), "{turned} {r} {b}");
+        }
+        // The new file is upright: nothing turns it again.
+        assert_eq!(Exif::read(&p.exif.unwrap().write(false, 1, 1).unwrap()).unwrap().orientation(), 1);
+    }
+}
+
+#[test]
+fn a_dark_raw_photo_starts_brighter() {
+    let gain = |v: f64| open_deep(&Dng::new(64, 48, |_, _| [v; 3]).write()).unwrap().raw.unwrap();
+    // Eight times is the most.
+    assert!(gain(0.98) < 1.05 && (1.5..3.0).contains(&gain(0.3)) && gain(0.0) == 8.0);
+}
+
+#[test]
+fn a_sensor_nobody_can_read_leaves_the_preview() {
+    let mut d = Dng::new(64, 48, patches);
+    (d.packed, d.preview, d.turned) = (60_000, PHONE, 1);
+    let own = open_deep(PHONE).unwrap();
+    let p = open_deep(&d.write()).unwrap();
+    assert!(p.raw.is_none() && p.note.is_some_and(|n| n.contains("JPEG inside")) && p.facts()["raw"] == false);
+    assert!((p.w, p.h) == (own.w, own.h) && p.rgba == own.rgba);
+    // The same for process 1.
+    assert_eq!(open(&d.write()).unwrap().rgba, open(PHONE).unwrap().rgba);
+    // This one says itself how it was held.
+    d.turned = 8;
+    assert_eq!(open_deep(&d.write()).unwrap().rgba, own.rgba);
+    // One that does not is turned like the photo.
+    let plain = open(PHONE).unwrap();
+    let plain = save(plain.w, plain.h, plain.rgba, Format::Jpeg, 90, None, Keep::Nothing).unwrap();
+    d.preview = Box::leak(plain.into_boxed_slice());
+    let p = open_deep(&d.write()).unwrap();
+    assert!((p.w, p.h) == (own.h, own.w) && p.original == (p.w, p.h));
+    d.preview = &[];
+    let no = open_deep(&d.write()).err().unwrap();
+    assert!(no.contains("not supported"), "{no}");
+}
+
+#[test]
+fn raw_photos_have_limits() {
+    let mut d = Dng::new(64, 48, patches);
+    for (w, h) in [(60_000, 60_000), (u32::MAX, u32::MAX), (200_000, 1), (0, 48)] {
+        (d.w, d.h) = (w, h);
+        assert!(open_deep(&d.write()).is_err(), "{w} x {h}");
+    }
+    // A short one is damaged, not half a photo.
+    let all = Dng::new(64, 48, patches).write();
+    assert!(open_deep(&all[..all.len() - 500]).is_err());
+}
+
 #[test]
 fn damaged_files_never_crash_it() {
     let mut seed = std::env::var("SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(7u64);
@@ -127,9 +380,10 @@ fn damaged_files_never_crash_it() {
     };
     let runs = std::env::var("RUNS").ok().and_then(|s| s.parse().ok()).unwrap_or(400);
     let exif = block(true);
+    let raw = Dng::new(64, 48, patches).write();
     let (mut good, mut bad) = (0, 0);
     for i in 0..runs {
-        for file in [PHONE, PICTURE, &exif] {
+        for file in [PHONE, PICTURE, &exif, &raw] {
             let mut b = file.to_vec();
             for _ in 0..=next(6) {
                 // Mostly near the start, where the headers are.
@@ -150,6 +404,11 @@ fn damaged_files_never_crash_it() {
                 if let Some(x) = Exif::read(&b) {
                     Exif::facts(Some(&x), 1, 1);
                     x.write(true, 1, 1);
+                }
+            } else if file == &raw[..] {
+                match open_deep(&b) {
+                    Ok(p) => assert_eq!(p.rgba.len(), p.w * p.h, "run {i}"),
+                    Err(e) => assert!(!e.is_empty()),
                 }
             } else if let Ok(p) = open(&b) {
                 assert_eq!(p.rgba.len(), p.w * p.h * 4, "run {i}");
