@@ -51,3 +51,14 @@ test('geometry: goes with any look, and a later file replaces only its own parts
   assert.equal('geometry' in apply([one('c', file('process: 2\n'))]).look, false);
   assert.equal(update(geo('turn: 90\n'), { contrast: 9 }), null, 'a slider is not written in it');
 });
+
+test('geometry: the faults of a lens, also only for that lens', () => {
+  const text = geo('lens:\n  distortion: = if(contains(photo.lens, "16mm"), 25, 0)\n  darkCorners: -5\n  purpleFringes: 40\n  greenFringes: 150 / 2\n'.replace('150 / 2', '= 150 / 2'));
+  const of = (lens) => compile(text).preset.render({ photo: { lens } }).look.geometry;
+  assert.deepEqual(of('Wide 16mm F2'), { lensDistortion: 25, lensDarkCorners: -5, lensPurpleFringes: 40, lensGreenFringes: 75 });
+  assert.equal(of('50mm').lensDistortion, 0);
+  assert.match(wrong(geo('lens: { distortion: 101 }\n')), /"lens\.distortion" goes from -100 to 100/);
+  assert.match(wrong(geo('lens: { purpleFringes: -1 }\n')), /"lens\.purpleFringes" goes from 0 to 100/);
+  assert.match(wrong(geo('lens: { blur: 1 }\n')), /"lens" has no "blur"/);
+  for (const kind of ['Preset', 'Geometry']) assert.match(wrong(file('heal: []\n', 'a', kind)), /has no "heal"/);
+});

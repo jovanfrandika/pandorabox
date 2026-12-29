@@ -21,6 +21,9 @@ pub fn power(x: f64, y: f64) -> f64 {
 pub fn sin_cos(x: f64) -> (f64, f64) {
     libm::sincos(x)
 }
+pub fn angle(y: f64, x: f64) -> f64 {
+    libm::atan2(y, x)
+}
 pub fn cbrt(x: f32) -> f32 {
     libm::cbrtf(x)
 }

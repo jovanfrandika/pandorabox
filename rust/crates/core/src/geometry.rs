@@ -1,5 +1,5 @@
-//! `kind: Geometry`: how the photo is turned, straightened, cropped and made
-//! smaller. Every part can be a formula.
+//! `kind: Geometry`: the faults of the lens, and how the photo is turned,
+//! straightened, cropped and made smaller. Every part can be a formula.
 use crate::js;
 use crate::settings::ShapePart;
 use serde_json::{Map, Value as Json};
@@ -13,7 +13,11 @@ pub enum Kind {
     Crop,
 }
 /// The path in YAML, the name in a finished look, and what it is.
-pub const GEOMETRY: [(&[&str], &str, Kind); 9] = [
+pub const GEOMETRY: [(&[&str], &str, Kind); 13] = [
+    (&["lens", "distortion"], "lensDistortion", Kind::Number(-100.0, 100.0)),
+    (&["lens", "darkCorners"], "lensDarkCorners", Kind::Number(-100.0, 100.0)),
+    (&["lens", "purpleFringes"], "lensPurpleFringes", Kind::Number(0.0, 100.0)),
+    (&["lens", "greenFringes"], "lensGreenFringes", Kind::Number(0.0, 100.0)),
     (&["turn"], "turn", Kind::Number(-270.0, 270.0)),
     (&["flip", "horizontal"], "flipHorizontal", Kind::YesNo),
     (&["flip", "vertical"], "flipVertical", Kind::YesNo),

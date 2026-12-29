@@ -33,7 +33,8 @@ It is written in Rust. As a command it also draws the photo, without a browser o
 a graphics card. Web pages and Node.js use it as WebAssembly.
 
 There are two more kinds of file: `kind: Mask` changes a part of the photo, such as
-the sky, and `kind: Geometry` turns it, crops it and makes it smaller.
+the sky, and `kind: Geometry` takes out the faults of the lens, turns it, crops it and
+makes it smaller.
 
 - [Pandora file reference](docs/reference.md)
 - [Examples](examples)

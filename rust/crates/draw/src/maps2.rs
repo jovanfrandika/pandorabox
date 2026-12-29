@@ -58,6 +58,14 @@ impl Deep {
         }
         [0, 1, 2, 3].map(|c| sum[c].clamp(lo[c], hi[c]))
     }
+    /// Bilinear, x and y in pixels.
+    pub(crate) fn beside(&self, x: f32, y: f32) -> V3 {
+        let (x, y) = (x - 0.5, y - 0.5);
+        let (ix, iy) = (x.floor(), y.floor());
+        let p = |i: isize, j: isize| self.at(ix as isize + i, iy as isize + j);
+        let [a, b, c, d] = [p(0, 0), p(1, 0), p(0, 1), p(1, 1)];
+        [0, 1, 2].map(|i| lerp(lerp(a[i], b[i], x - ix), lerp(c[i], d[i], x - ix), y - iy))
+    }
     pub(crate) fn pixels(&self) -> &[[u16; 4]] {
         &self.levels[0].2
     }

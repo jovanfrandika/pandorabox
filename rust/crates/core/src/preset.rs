@@ -23,6 +23,8 @@ pub struct Limits {
     pub options: usize,
     pub text: usize,
     pub points: usize,
+    /// Healed spots in a manifest.
+    pub spots: usize,
     pub gap: f64,
     /// More mistakes than this are not looked for.
     pub errors: usize,
@@ -39,6 +41,7 @@ pub const LIMITS: Limits = Limits {
     options: 50,
     text: 200,
     points: 16,
+    spots: 100,
     gap: 0.01,
     errors: 50,
 };
@@ -309,6 +312,15 @@ pub fn resolve_path(from: &str, to: &str) -> Option<String> {
     Some(parts.join("/")).filter(|p| !p.is_empty())
 }
 
+/// 12.5% -> 12.5
+pub(crate) fn share(t: &str) -> Option<f64> {
+    let t = t.strip_suffix('%')?;
+    let d = t.strip_prefix('-').unwrap_or(t);
+    let (w, f) = d.split_once('.').unwrap_or((d, "0"));
+    let ok = [w, f].iter().all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()));
+    ok.then(|| t.parse().ok()).flatten()
+}
+
 pub(crate) type Entry<'a> = (String, &'a Node, usize);
 
 pub(crate) fn get<'n>(list: &[Entry<'n>], k: &str) -> Option<&'n Node> {
@@ -417,18 +429,7 @@ impl Reader<'_> {
             self.report(format!("{what} is in %, like {}%.", js::number(v)), node.at);
             return None;
         }
-        let number = |t: &str| {
-            let t = t.strip_suffix('%')?;
-            let d = t.strip_prefix('-').unwrap_or(t);
-            let (w, f) = d.split_once('.').map_or((d, "0"), |(w, f)| (w, f));
-            let ok = [w, f].iter().all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()));
-            if ok {
-                t.parse::<f64>().ok()
-            } else {
-                None
-            }
-        };
-        let Some(n) = node.text().and_then(number) else {
+        let Some(n) = node.text().and_then(share) else {
             return self.amount(node, scope, p.min, p.max, what);
         };
         if n < p.min || n > p.max {

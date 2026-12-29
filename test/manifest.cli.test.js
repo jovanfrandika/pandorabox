@@ -47,11 +47,43 @@ test('manifest: written, read back, and never fooled', () => {
     write('flat.yaml', read('lie-edit.yaml').replace('turn: 90', 'turn: 0'));
     assert.match(run('reproduce', 'flat.yaml', 'My photo.jpg').stderr, /Not the same picture/);
 
+    // Spots and a manifest from elsewhere: nobody made that picture yet.
+    const spot = '    - at: [30%, 0.00000012345678901%]\n      size: 5%\n      from: [60.123456789012344%, 50%]\n', plan = text.replace(/ {4}(sha256|pixels): .*\n(?=( {4}pixels: .*\n)?$)/g, '');
+    assert.doesNotMatch(plan.split('output:')[1], /sha256|pixels/);
+    write('plan.yaml', plan.replace('  look:\n', `  heal:\n${spot}${spot}      method: clone\n  geometry:\n    lens:\n      darkCorners: 30\n  look:\n`));
+    r = run('reproduce', 'plan.yaml', 'My photo.jpg');
+    assert.equal(r.status, 2); assert.match(r.stderr, /nothing to compare with.*-o new\.jpg/);
+    r = run('reproduce', 'plan.yaml', 'My photo.jpg', '-o', 'healed.jpg', '--manifest', 'done.yaml');
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /healed\.jpg: Made\. There was nothing to compare it with\.\ndone\.yaml: how it was made/);
+    assert.ok(read('done.yaml').includes(`  heal:\n${spot}${spot}      method: clone\n  geometry:\n    lens:\n      darkCorners: 30\n  look:`), read('done.yaml'));
+    assert.match(read('done.yaml'), /output:\n {4}file: "healed\.jpg"/);
+    r = run('reproduce', 'done.yaml', 'My photo.jpg');
+    assert.match(r.stdout, /to the last byte/, r.stderr);
+    write('unhealed.yaml', read('done.yaml').replace(/  heal:\n[^]*?(?=  geometry)/, ''));
+    assert.match(run('reproduce', 'unhealed.yaml', 'My photo.jpg').stderr, /Not the same picture/);
+    assert.match(run('reproduce', 'done.yaml', 'My photo.jpg', '--manifest', 'plan.yaml').stderr, /already there/);
+    r = run('reproduce', 'done.yaml', 'My photo.jpg', '-o', 'one.jpg', '--manifest', 'one.jpg');
+    assert.equal(r.status, 2); assert.match(r.stderr, /name of the new photo/);
+    const healing = (s) => { write('heal.yaml', plan.replace('  look:\n', `  heal:\n${s}  look:\n`)); return run('reproduce', 'heal.yaml', 'My photo.jpg', '-o', 'no.jpg').stderr; };
+    for (const [s, message] of [
+      [spot.replace('30%', '30'), /"at" is a place: across and down/],
+      [spot.replace('30%', '900%'), /"at" is a place/],
+      [spot.replace(/ +from.*\n/, ''), /"from" is a place/],
+      [spot.replace('5%', '20%'), /"size" is a radius from 0\.1% to 15%/],
+      [`${spot}      method: magic\n`, /The method is one of: heal, clone/],
+      [`${spot}      brush: 1\n`, /A spot has no "brush"/],
+      [spot.repeat(101), /at most 100 spots/],
+      ['    much: 1\n', /at most 100 spots/],
+    ]) assert.match(healing(s), message, s);
+    write('early.yaml', plan.replace('process: 2', 'process: 1').replace('  look:\n', `  heal:\n${spot}  look:\n`));
+    assert.match(run('reproduce', 'early.yaml', 'My photo.jpg', '-o', 'no.jpg').stderr, /"heal" needs "process: 2"/);
+
     write('changed.yaml', text.replace('contrast: 33', 'contrast: 34'));
     write('other.yaml', text.replace(/engine: .*/, 'engine: "0.0.1"').replace('contrast: 33', 'contrast: 34'));
     write('formula.yaml', text.replace('contrast: 33', 'contrast: = values.much'));
     write('newer.yaml', text.replace('process: 2', 'process: 3'));
     write('half.yaml', text.replace(/ {4}pixels: .*\n/, ''));
+    write('other-half.yaml', text.replace(/ {4}sha256: .*\n(?= {4}pixels)/, ''));
     write('extra.yaml', `${text}  command: rm\n`);
     copyFileSync(join(root, 'rust/crates/cli/tests/app/picture.png'), join(dir, 'x.png'));
     for (const [args, status, message] of [
@@ -60,6 +92,7 @@ test('manifest: written, read back, and never fooled', () => {
       [['reproduce', 'formula.yaml', 'My photo.jpg'], 1, /formula\.yaml:\d+:\d+/],
       [['reproduce', 'newer.yaml', 'My photo.jpg'], 1, /newer Pandorabox/],
       [['reproduce', 'half.yaml', 'My photo.jpg'], 1, /sha256 of the pixels/],
+      [['reproduce', 'other-half.yaml', 'My photo.jpg'], 1, /sha256 of the picture/],
       [['reproduce', 'extra.yaml', 'My photo.jpg'], 1, /no "command"/],
       [['reproduce', 'look.yaml', 'My photo.jpg'], 1, /kind: Edit/],
       [['reproduce', 'edit.yaml', 'x.png'], 1, /not the photo this was made from/],

@@ -1,14 +1,14 @@
 //! Process 2: everything happens to light, in colours wider than any screen has.
 //! Only at the end is it fitted to what a file can hold.
 //!
-//!   the file -> noise, sharpness -> light -> surroundings, haze -> white balance,
+//!   the file -> noise, sharpness, fringes -> light -> surroundings, haze -> white balance,
 //!   exposure, highlights, shadows, vignette -> tone -> colour -> grain -> the file
 use crate::frame::{shrink, Frame};
 use crate::look::Shape;
 use crate::look2::{Curves, Look2, Mask2, Settings};
 use crate::maps::lerp;
 use crate::maps2::{around, stops, Around, Deep};
-use pandora_colour::{atan2, bend, between, decode, dot, encode, exp, exp2, pow, sin, smoothstep, times, Space, Tables, LUMA, M3, V3};
+use pandora_colour::{atan2, bend, between, cos, decode, dot, encode, exp, exp2, pow, sin, smoothstep, times, Space, Tables, LUMA, M3, V3};
 use rayon::prelude::*;
 use std::f32::consts::PI;
 
@@ -37,6 +37,7 @@ struct Tone<'a> {
 struct Draw<'a> {
     photo: &'a Deep,
     look: &'a Look2,
+    frame: &'a Frame,
     around: Option<Around>,
     side: [f32; 2],
     /// Of the picture, in pixels.
@@ -234,6 +235,23 @@ impl Draw<'_> {
         c.map(|v| (v + to - l).max(0.0))
     }
 
+    /// Purple and green that a lens leaves beside hard edges.
+    fn defringe(&self, x: isize, y: isize, mut c: V3) -> V3 {
+        let (mut lo, mut hi) = (1f32, 0f32);
+        for i in 0..16u8 {
+            let (turn, r) = (f32::from(i) * PI / 4.0, if i < 8 { 2.0 } else { 5.0 });
+            let l = self.photo.beside(x as f32 + 0.5 + cos(turn) * r, y as f32 + 0.5 + sin(turn) * r);
+            let l = dot(l, self.luma);
+            (lo, hi) = (lo.min(l), hi.max(l));
+        }
+        let edge = smoothstep(0.12, 0.4, hi - lo);
+        let purple = (c[0].min(c[2]) - c[1]).max(0.0) * edge * self.frame.lens.purple;
+        c[0] -= purple;
+        c[2] -= purple;
+        c[1] -= (c[1] - c[0].max(c[2])).max(0.0) * edge * self.frame.lens.green;
+        c
+    }
+
     /// The settings at a place of the photo, with what the masks add there.
     fn settings(&self, uv: [f32; 2]) -> (Settings, Vec<(&Curves, f32)>) {
         let look = self.look;
@@ -260,6 +278,9 @@ impl Draw<'_> {
         }
         if a.sharpen > 0.0 {
             c = self.sharpen(ix, iy, c, a.sharpen, a.noise);
+        }
+        if self.frame.lens.purple > 0.0 || self.frame.lens.green > 0.0 {
+            c = self.defringe(ix, iy, c);
         }
         c
     }
@@ -297,6 +318,9 @@ impl Draw<'_> {
             let calm = smoothstep(-9.5, -5.0, base);
             ev += calm * (small * a.texture * if a.texture > 0.0 { 1.3 } else { 0.85 } + large * a.clarity * if a.clarity > 0.0 { 0.7 } else { 0.6 });
             ev += light_and_shade(base + gain, gain.max(0.0), a.highlights, a.shadows);
+        }
+        if self.frame.lens.corners != 0.0 {
+            ev += self.frame.lens.corners * 1.5 * self.frame.out_there(uv);
         }
         if look.vignette != 0.0 {
             let (w, h) = self.size;
@@ -430,6 +454,7 @@ pub fn draw_framed(photo: &Deep, look: &Look2, frame: &Frame, out: Space) -> Vec
     let d = Draw {
         photo,
         look,
+        frame,
         around: local.then(|| around(photo)),
         size: (frame.w as f32, frame.h as f32),
         side: [aspect.min(1.0) as f32, (1.0 / aspect).min(1.0) as f32],
@@ -445,8 +470,9 @@ pub fn draw_framed(photo: &Deep, look: &Look2, frame: &Frame, out: Space) -> Vec
     };
     // Noise and sharpness are about the pixels of the photo itself: they come first.
     let settings = std::iter::once(&look.main).chain(look.masks.iter().map(|m| &m.delta));
-    let detail = !frame.exact() && settings.into_iter().any(|s| s.noise > 0.0 || s.noise_colour > 0.0 || s.sharpen > 0.0);
-    let ready = detail.then(|| {
+    let fringes = frame.lens.purple > 0.0 || frame.lens.green > 0.0;
+    let detail = fringes || settings.into_iter().any(|s| s.noise > 0.0 || s.noise_colour > 0.0 || s.sharpen > 0.0);
+    let ready = (detail && !frame.exact()).then(|| {
         let mut px = vec![[0; 4]; photo.w * photo.h];
         px.par_chunks_mut(photo.w).enumerate().for_each(|(y, row)| {
             for (x, o) in row.iter_mut().enumerate() {
