@@ -1,0 +1,93 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: phone
+spec:
+  engine: "0.10.0"
+  process: 2
+  photo:
+    file: "phone.jpg"
+    sha256: "a364de0ba31f776d01bd4e801a2b530691aa93db806b24e0299d1aa457645f13"
+    width: 160
+    height: 240
+  files: # where the look came from
+    - file: "busy.yaml"
+      sha256: "c89c1893cf94c56359ca436d517b0dd93ec172d65ab38ff88f3df28ff2ed0270"
+    - file: "lens.yaml"
+      sha256: "790887e4cc4fee97ef422f613244de7c11c1fc756cb0280c03802a86a0233fde"
+  heal:
+    - at: [30%, 40%]
+      size: 6%
+      from: [55.5%, 62.25%]
+    - at: [34%, 44%]
+      size: 3%
+      from: [30%, 40%]
+      method: clone
+    - at: [99%, 2%]
+      size: 4%
+      from: [80%, 10%]
+    - at: [70%, 70%]
+      size: 0.8%
+      from: [75%, 71%]
+  geometry:
+    lens:
+      distortion: 35
+      darkCorners: 40
+      purpleFringes: 60
+      greenFringes: 50
+    crop:
+      from: [5%, 0%]
+      to: [100%, 100%]
+  look:
+    exposure: 35
+    brightness: 5
+    contrast: 25
+    highlights: -60
+    shadows: 45
+    whites: 10
+    blacks: -15
+    temperature: 20
+    tint: -8
+    saturation: 5
+    vibrance: 30
+    texture: 20
+    clarity: 25
+    dehaze: 15
+    vignette: 20
+    grain: 15
+    sharpen: 30
+    noise: 25
+    noiseColour: 25
+    mixer:
+      red:
+        hue: 20
+        saturation: -30
+        brightness: 10
+      blue:
+        hue: -20
+        saturation: 30
+    grading:
+      shadows:
+        hue: 215
+        strength: 25
+      highlights:
+        hue: 40
+        strength: 20
+        brightness: 5
+    curves:
+      rgb:
+        - [0, 0.03]
+        - [0.5, 0.52]
+        - [1, 0.98]
+      blue:
+        - [0, 0.05]
+        - [1, 1]
+  output:
+    file: "a.jpg"
+    format: jpeg
+    colours: p3
+    bits: 8
+    keep: nothing
+    quality: 90
+    sha256: "2e2fc0cb91218748972cad426657f58b1b8f5a88caa639125c1efe35f26c95a6"
+    pixels: "c95503df442e9e477c1ac41a64971ee2845db35533f00bed5286d2d8475b9fd4"

@@ -23,7 +23,7 @@ fn usage() -> String {
         "Usage:
   pandorabox apply <photo> <file>... -o <new photo>
                                    Use Pandora files on a photo
-  pandorabox reproduce <manifest> <photo> [-o <new photo>]
+  pandorabox reproduce <manifest> <photo> [-o <new photo>] [--manifest <new file>]
                                    Make a photo again, and see if it is the same
   pandorabox check <file>...       Look for mistakes
   pandorabox values <file>         List the values you can change
@@ -44,6 +44,7 @@ For apply:
                                    itself if you leave it out. Needs process 2
   --bits <8|16>                    16 for a PNG with all detail. Needs process 2
   --manifest <new file>            Write down how the photo was made, for reproduce
+                                   (reproduce writes it again, with what came out)
 
 With several files, a later one replaces the settings of the ones before it, and
 --set needs the name of the preset or mask: --set film.strength=30
@@ -122,7 +123,7 @@ fn read_args(command: &str, list: &[String]) -> Res<Args> {
             "--colours" if apply => a.colours = Some(next()?),
             "--bits" if apply => a.bits = Some(next()?),
             "--long-side" if render => a.long_side = Some(next()?),
-            "--manifest" if apply => a.manifest = Some(next()?),
+            "--manifest" if output => a.manifest = Some(next()?),
             "--" => a.names.extend(i.by_ref().cloned()),
             _ if arg.starts_with('-') && arg.len() > 1 => return Err(Usage(format!("Unknown option {arg}"))),
             _ => a.names.push(arg.clone()),
@@ -244,7 +245,7 @@ fn apply(a: &Args) -> Res<()> {
     };
     not_over(output, &a.names)?;
     if let Some(m) = &a.manifest {
-        manifest::free(m)?;
+        manifest::free(m, Some(output))?;
     }
     let files = files.iter().map(|f| open(f)).collect::<Res<Vec<File>>>()?;
     let start = Instant::now();
@@ -315,6 +316,7 @@ fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &
             })
             .collect(),
         masks: masks.collect(),
+        heal: vec![],
         geometry: Manifest::geometry_of(&look),
         look: look.as_object().cloned().unwrap_or_default(),
         output,
@@ -402,7 +404,10 @@ fn run(args: &[String]) -> Res<()> {
                 if let Some(to) = &a.output {
                     not_over(to, &a.names)?;
                 }
-                manifest::reproduce(m, photo, a.output.as_deref())
+                if let Some(to) = &a.manifest {
+                    manifest::free(to, a.output.as_deref())?;
+                }
+                manifest::reproduce(m, photo, a.output.as_deref(), a.manifest.as_deref())
             }
             _ => Err(Usage(usage())),
         },

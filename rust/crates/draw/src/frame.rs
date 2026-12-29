@@ -6,6 +6,8 @@ use serde_json::Value;
 
 /// Perspective at 100; two of them must stay below 1.
 const LEAN: f64 = 0.4;
+/// How far the corners move at 100.
+const BEND: f64 = 0.2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Rect {
@@ -37,6 +39,40 @@ pub struct Frame {
     /// And after.
     pub out: (usize, usize),
     way: Way,
+    bend: Bend,
+    pub(crate) lens: Lens,
+}
+
+/// What the lens did besides bending: 0 when nothing is taken out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Lens {
+    pub corners: f32,
+    pub purple: f32,
+    pub green: f32,
+}
+
+/// Straight lines that the lens bent, made straight again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Bend {
+    by: f64,
+    /// The photo in a measure that has its corners at distance 1 from the middle.
+    side: [f64; 2],
+}
+
+impl Bend {
+    fn away(&self, [x, y]: [f64; 2]) -> f64 {
+        let (x, y) = ((x - 0.5) * self.side[0], (y - 0.5) * self.side[1]);
+        x * x + y * y
+    }
+    /// Moves a place along the line through the middle.
+    fn at(&self, p: [f64; 2]) -> [f64; 2] {
+        if self.by == 0.0 {
+            return p;
+        }
+        // Past the corners it stops growing, so the picture never folds over itself.
+        let k = 1.0 + self.by * self.away(p).min(1.0);
+        p.map(|v| 0.5 + (v - 0.5) * k)
+    }
 }
 
 /// How the photo lies, without the crop.
@@ -49,6 +85,7 @@ struct Lie {
     right: f64,
     /// Width by height, once turned.
     ratio: f64,
+    bend: Bend,
 }
 
 impl Lie {
@@ -67,14 +104,18 @@ impl Lie {
         let w = 1.0 - self.up * (v - 0.5) * 2.0 / long + self.right * (u - 0.5) * 2.0 * self.ratio / long;
         [a + (w - 1.0) / 2.0, b + (w - 1.0) / 2.0, w]
     }
-    /// Whether the photo covers all of a crop: straight edges are inside when their ends are.
+    /// Whether the photo covers all of a crop.
     fn covers(&self, c: Rect) -> bool {
         const E: f64 = 1e-6;
         let inside = |v: f64| (-E..=1.0 + E).contains(&v);
         [c.x, c.y, c.x + c.w, c.y + c.h].into_iter().all(inside)
-            && [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].iter().all(|(i, j)| {
-                let [a, b, w] = self.source(c.x + i * c.w, c.y + j * c.h);
-                inside(a / w) && inside(b / w)
+            // Straight edges are inside when their ends are; bent ones need a closer look.
+            && (0..=if self.bend.by == 0.0 { 1 } else { 16 }).all(|i| {
+                let t = if self.bend.by == 0.0 { f64::from(i) } else { f64::from(i) / 16.0 };
+                [(t, 0.0), (t, 1.0), (0.0, t), (1.0, t)].iter().all(|(i, j)| {
+                    let [a, b, w] = self.source(c.x + i * c.w, c.y + j * c.h);
+                    self.bend.at([a / w, b / w]).into_iter().all(inside)
+                })
             })
     }
     /// The crop, shrunk around its centre until it is covered.
@@ -116,7 +157,13 @@ impl Frame {
         let turn = (num("turn", 360.0) / 90.0).round().rem_euclid(4.0) as u8;
         let (tw, th) = if turn % 2 == 1 { (h, w) } else { (w, h) };
         let (sin, cos) = sin_cos(num("straighten", 45.0).to_radians());
+        let long = |v: usize| 2.0 * v as f64 / ((w * w + h * h) as f64).sqrt();
+        let bend = Bend {
+            by: -BEND * num("lensDistortion", 100.0) / 100.0,
+            side: [long(w), long(h)],
+        };
         let lie = Lie {
+            bend,
             turn,
             flip: [g["flipHorizontal"] == true, g["flipVertical"] == true],
             sin,
@@ -134,7 +181,7 @@ impl Frame {
             h: (y1 - y0).max(1e-4),
         };
         let pixels = |part: f64, all: usize| ((part * all as f64).round() as usize).clamp(1, all);
-        let straight = lie.sin == 0.0 && lie.up == 0.0 && lie.right == 0.0;
+        let straight = lie.sin == 0.0 && lie.up == 0.0 && lie.right == 0.0 && bend.by == 0.0;
         let (cw, ch, way);
         if straight {
             // On whole pixels, or a crop would blur the photo a little.
@@ -177,11 +224,21 @@ impl Frame {
             h: ch,
             out: (small(cw), small(ch)),
             way,
+            bend,
+            lens: Lens {
+                corners: (num("lensDarkCorners", 100.0) / 100.0) as f32,
+                purple: (num("lensPurpleFringes", 100.0).max(0.0) / 100.0) as f32,
+                green: (num("lensGreenFringes", 100.0).max(0.0) / 100.0) as f32,
+            },
         }
     }
 
     pub(crate) fn exact(&self) -> bool {
         matches!(self.way, Way::Exact { .. })
+    }
+    /// How far a place is from the middle, squared: 1 in the corners.
+    pub(crate) fn out_there(&self, [u, v]: [f32; 2]) -> f32 {
+        self.bend.away([f64::from(u), f64::from(v)]) as f32
     }
     /// The pixel of the photo at this one of the picture, when it is `exact`.
     pub(crate) fn pixel(&self, x: usize, y: usize) -> [isize; 2] {
@@ -196,7 +253,7 @@ impl Frame {
         match self.way {
             Way::Map { origin, ax, ay, w } => {
                 let d = w[0] + w[1] * u + w[2] * v;
-                [0, 1].map(|i| (origin[i] + ax[i] * u + ay[i] * v) / d)
+                self.bend.at([0, 1].map(|i| (origin[i] + ax[i] * u + ay[i] * v) / d))
             }
             Way::Exact { .. } => [u, v],
         }

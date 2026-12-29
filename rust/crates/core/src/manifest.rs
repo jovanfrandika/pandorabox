@@ -2,10 +2,11 @@
 //! has to look like. Only finished numbers, no formulas and no other files.
 use crate::geometry;
 use crate::js;
-use crate::preset::{finished, get, Kind, Part, Problem, Reader, Shape, API_VERSION};
+use crate::preset::{finished, get, share, Kind, Part, Problem, Reader, Shape, API_VERSION};
 use crate::settings::{mask_settings, settings, shapes};
 use crate::write::{body, head, quoted};
 use crate::yaml::{Node, Source};
+use crate::LIMITS;
 use serde_json::{json, Map, Value as Json};
 use std::fmt::Write;
 
@@ -21,6 +22,7 @@ pub struct Manifest {
     pub process: u8,
     pub photo: PhotoFile,
     pub files: Vec<LookFile>,
+    pub heal: Vec<Spot>,
     pub geometry: Map<String, Json>,
     pub look: Map<String, Json>,
     pub masks: Vec<(String, Shape, Map<String, Json>)>,
@@ -41,6 +43,17 @@ pub struct LookFile {
     pub file: String,
     pub sha256: String,
 }
+/// A spot taken out of the photo. at and from: % of its width and height, before
+/// it is turned or cropped; size: the radius in % of its longer side.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spot {
+    pub at: [f64; 2],
+    pub size: f64,
+    /// Where its new pixels come from.
+    pub from: [f64; 2],
+    /// Only copied, without fitting it to what is around the spot.
+    pub clone: bool,
+}
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Output {
     pub file: String,
@@ -49,7 +62,7 @@ pub struct Output {
     pub colours: String,
     pub bits: u8,
     pub keep: String,
-    /// Of the file, and of its pixels only.
+    /// Of the file, and of its pixels only. Both empty when nobody made it yet.
     pub sha256: String,
     pub pixels: String,
 }
@@ -77,6 +90,10 @@ impl Manifest {
         if !self.geometry.is_empty() {
             out.insert("geometry".into(), self.geometry.clone().into());
         }
+        if !self.heal.is_empty() {
+            let one = |s: &Spot| json!({ "at": s.at, "size": s.size, "from": s.from, "method": if s.clone { "clone" } else { "heal" } });
+            out.insert("heal".into(), self.heal.iter().map(one).collect());
+        }
         if !self.masks.is_empty() {
             let list = self.masks.iter().map(|(n, s, l)| json!({ "name": n, "shape": s.json(), "look": l }));
             out.insert("masks".into(), list.collect());
@@ -100,7 +117,7 @@ impl Manifest {
             out
         };
         let masks = |m: &Manifest| m.masks.iter().map(|(n, s, l)| (n.clone(), s.json().to_string(), mean(l))).collect::<Vec<_>>();
-        self.process == o.process && self.geometry == o.geometry && mean(&self.look) == mean(&o.look) && masks(self) == masks(o)
+        self.process == o.process && self.heal == o.heal && self.geometry == o.geometry && mean(&self.look) == mean(&o.look) && masks(self) == masks(o)
     }
 
     pub fn write(&self) -> String {
@@ -123,6 +140,20 @@ impl Manifest {
         }
         for f in &self.files {
             let _ = writeln!(o, "    - file: {}\n      sha256: {}", quoted(&f.file), quoted(&f.sha256));
+        }
+        if !self.heal.is_empty() {
+            o += "  heal:\n";
+        }
+        for s in &self.heal {
+            // Every digit, and never 1e-7: the same pixels have to come back.
+            let _ = writeln!(
+                o,
+                "    - at: [{}%, {}%]\n      size: {}%\n      from: [{}%, {}%]",
+                s.at[0], s.at[1], s.size, s.from[0], s.from[1]
+            );
+            if s.clone {
+                o += "      method: clone\n";
+            }
         }
         o += &geometry::write(&self.geometry);
         let look = body(settings(), &self.look, 2, false);
@@ -167,7 +198,9 @@ impl Manifest {
         if t.format == "jpeg" {
             let _ = writeln!(o, "    quality: {}", t.quality);
         }
-        let _ = writeln!(o, "    sha256: {}\n    pixels: {}", quoted(&t.sha256), quoted(&t.pixels));
+        if !t.pixels.is_empty() {
+            let _ = writeln!(o, "    sha256: {}\n    pixels: {}", quoted(&t.sha256), quoted(&t.pixels));
+        }
         o
     }
 
@@ -217,6 +250,48 @@ fn whole(r: &mut Reader, n: Option<&Node>, what: &str, min: f64, max: f64) -> f6
     }
 }
 
+fn spots(r: &mut Reader, list: Option<&Node>, process: u8) -> Vec<Spot> {
+    let Some(list) = list.filter(|n| !n.is_null()) else { return vec![] };
+    let Some(all) = list.seq().filter(|l| l.len() <= LIMITS.spots) else {
+        r.report(format!("\"heal\" is a list of at most {} spots.", LIMITS.spots), list.at);
+        return vec![];
+    };
+    if process < 2 {
+        r.report("\"heal\" needs \"process: 2\".", list.at);
+    }
+    let mut out = vec![];
+    for n in all {
+        let s = r.entries(Some(n), Some(&["at", "size", "from", "method"]), "A spot");
+        let mut place = |name: &str| {
+            let found = get(&s, name);
+            let pair = match found.and_then(Node::seq) {
+                Some([x, y]) => [x, y].map(|n| n.text().and_then(share).filter(|v| (-400.0..=500.0).contains(v))),
+                _ => [None; 2],
+            };
+            if let [Some(x), Some(y)] = pair {
+                return Some([x, y]);
+            }
+            r.report(format!("\"{name}\" is a place: across and down, like [50%, 12.5%]."), found.unwrap_or(n).at);
+            None
+        };
+        let (at, from) = (place("at"), place("from"));
+        let size = get(&s, "size").and_then(Node::text).and_then(share).filter(|v| (0.1..=15.0).contains(v));
+        if size.is_none() {
+            r.report("\"size\" is a radius from 0.1% to 15%.", get(&s, "size").unwrap_or(n).at);
+        }
+        let method = get(&s, "method").map_or("heal".into(), |n| choice(r, Some(n), "The method", &["heal", "clone"]));
+        if let (Some(at), Some(size), Some(from)) = (at, size, from) {
+            out.push(Spot {
+                at,
+                size,
+                from,
+                clone: method == "clone",
+            });
+        }
+    }
+    out
+}
+
 fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     let top = r.entries(root, Some(&["apiVersion", "kind", "metadata", "spec"]), "A manifest");
     if get(&top, "apiVersion").and_then(Node::text) != Some(API_VERSION) || get(&top, "kind").and_then(Node::text) != Some("Edit") {
@@ -227,7 +302,7 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     let name = r.text(get(&meta, "name"), "The name", 200);
     let spec = r.entries(
         get(&top, "spec"),
-        Some(&["engine", "process", "photo", "files", "geometry", "look", "masks", "output"]),
+        Some(&["engine", "process", "photo", "files", "heal", "geometry", "look", "masks", "output"]),
         "The spec of a manifest",
     );
     let mut process = 0;
@@ -258,6 +333,7 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
             sha256: hash(r, get(&f, "sha256"), "The sha256 of a file"),
         });
     }
+    let heal = spots(r, get(&spec, "heal"), process);
     let look = finished(r, &spec, Kind::Preset, process);
     let mut masks = vec![];
     for n in get(&spec, "masks").and_then(Node::seq).unwrap_or(&[]) {
@@ -267,7 +343,7 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
             masks.push((name, shape, look));
         }
     }
-    let most = if process > 1 { crate::LIMITS.more_masks } else { crate::LIMITS.masks };
+    let most = if process > 1 { LIMITS.more_masks } else { LIMITS.masks };
     if masks.len() > most {
         r.report(format!("At most {most} masks fit on one photo."), get(&spec, "masks").map_or(0, |n| n.at));
     }
@@ -286,6 +362,10 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     if bits != 8 && !(bits == 16 && format == "png" && process > 1) {
         r.report("\"bits\" is 8, or 16 for a PNG with process 2.", get(&t, "bits").map_or(0, |n| n.at));
     }
+    // Another program can write one before the picture is made. Half of it is a mistake.
+    let new = get(&t, "sha256").is_none() && get(&t, "pixels").is_none();
+    let mut made = |k: &str, what: &str| if new { String::new() } else { hash(r, get(&t, k), what) };
+    let (sha256, pixels) = (made("sha256", "The sha256 of the picture"), made("pixels", "The sha256 of the pixels"));
     let output = Output {
         file: r.text(get(&t, "file"), "The file", 200),
         format,
@@ -293,8 +373,8 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
         colours: choice(r, get(&t, "colours"), "\"colours\"", &COLOURS),
         bits,
         keep: choice(r, get(&t, "keep"), "\"keep\"", &KEEP),
-        sha256: hash(r, get(&t, "sha256"), "The sha256 of the picture"),
-        pixels: hash(r, get(&t, "pixels"), "The sha256 of the pixels"),
+        sha256,
+        pixels,
     };
     let mut look = look?.look?;
     // As `plain` has it, so that a manifest that was read is like the one written.
@@ -305,6 +385,7 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
         process,
         photo,
         files,
+        heal,
         geometry,
         look,
         masks,

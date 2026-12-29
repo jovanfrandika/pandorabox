@@ -163,7 +163,8 @@ spec:
 
 ## Geometry
 
-How the photo is turned, cropped and made smaller, for any look:
+The faults of the lens, and how the photo is turned, cropped and made smaller, for
+any look:
 
 ```yaml
 apiVersion: pandora/v1
@@ -171,6 +172,10 @@ kind: Geometry
 metadata:
   name: small-and-level
 spec:
+  lens:
+    distortion: 20      # straight lines that bulge get straight; -100 to 100
+    darkCorners: 30     # light for the corners, -100 to 100
+    purpleFringes: 40   # and greenFringes: colour beside hard edges, 0 to 100
   turn: 90              # clockwise: 0, 90, 180 or 270
   flip:
     horizontal: true    # and vertical
@@ -184,9 +189,10 @@ spec:
 ```
 
 - Everything can be left out. It happens in this order.
-- Turning, flipping and cropping only move pixels: nothing gets less sharp.
-- A crop is in % of the photo once it is turned. After `straighten` and
-  `perspective` it shrinks until there are no empty corners in it. With
+- Turning, flipping and cropping only move pixels: nothing gets less sharp. The same
+  goes for `darkCorners` and fringes.
+- A crop is in % of the photo once it is turned. After `straighten`,
+  `perspective` and `distortion` it shrinks until there are no empty corners in it. With
   `emptyEdges: true` they stay, see-through in a PNG and white in a JPEG.
 - Every part can be a formula, also what is true or false:
 
@@ -199,6 +205,8 @@ spec:
   turn: = if(photo.width > photo.height, 90, 0)
   flip:
     horizontal: = contains(photo.camera, "webcam")
+  lens:
+    distortion: = if(contains(photo.lens, "16mm"), 25, 0)
   longSide: '= if(photo.width == 300 && photo.height == 300, 0, 1200)'
 ```
 
@@ -313,3 +321,36 @@ byte. It needs only the manifest and the photo, not the Pandora files.
   graphics card, and those round a little differently.
 - The names of your files, and the ISO, aperture, shutter and focal length are in
   it. Folders, the camera, the date and the place are not.
+
+### Healed spots
+
+Dust or a pimple is on one photo only, so spots are in its manifest and not in a
+preset. The most is 100:
+
+```
+spec:
+  heal:
+    - at: [42.1%, 18.3%]    # the middle of the spot
+      size: 1.2%            # its radius, 0.1% to 15% of the longer side
+      from: [45%, 18.9%]    # where its new pixels come from
+    - at: [60%, 40%]
+      size: 0.8%
+      from: [62%, 41%]
+      method: clone         # only copied; `heal` also fits it to what is around it
+```
+
+- Places are on the whole photo, before it is cropped or turned, in % of its width and
+  height.
+- Healing comes before everything else, one spot after the other: a spot can copy
+  from one that is healed already.
+
+### A manifest without a result
+
+Another program can write a manifest before the picture is made: leave out both
+`sha256` and `pixels` under `output`. `reproduce` then needs to know where the picture
+goes, has nothing to compare it with, and says so. With `--manifest` it writes the
+manifest again, with what came out:
+
+```sh
+pandorabox reproduce plan.yaml photo.jpg -o new.jpg --manifest new.yaml
+```

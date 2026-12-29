@@ -11,7 +11,8 @@ function inRange(look) {
   for (const c of look.curves ? Object.values(CURVES) : []) assert.ok(look.curves[c].length >= 2 && look.curves[c].flat().every((v) => v >= 0 && v <= 1));
 }
 
-function lies({ crop = [0, 0, 100, 100], turn = 0, straighten = 0, perspectiveVertical: v = 0, perspectiveHorizontal: h = 0, longSide = 0 }) {
+function lies({ crop = [0, 0, 100, 100], turn = 0, straighten = 0, perspectiveVertical: v = 0, perspectiveHorizontal: h = 0, longSide = 0, lensDistortion: bend = 0, lensDarkCorners: dark = 0, lensPurpleFringes: purple = 0, lensGreenFringes: green = 0 }) {
+  assert.ok(Math.abs(bend) <= 100 && Math.abs(dark) <= 100 && [purple, green].every((v) => v >= 0 && v <= 100), 'lens');
   assert.ok([0, 90, 180, 270].includes(turn) && Math.abs(straighten) <= 45 && Math.abs(v) <= 100 && Math.abs(h) <= 100, 'turned');
   assert.ok(crop.length === 4 && crop.every((n) => n >= 0 && n <= 100) && crop[0] < crop[2] && crop[1] < crop[3], `crop ${crop}`);
   assert.ok(Number.isInteger(longSide) && longSide >= 0 && longSide <= 65535, 'long side');

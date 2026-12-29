@@ -51,7 +51,9 @@ pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, S
     let (bytes, colours, pixels) = if look["process"] == 2 {
         let colours = s.colours.unwrap_or(if p.space == Space::Srgb { Space::Srgb } else { Space::P3 });
         let read = pandora_draw::Look2::read(&look, w, h).map_err(Mistake)?;
-        let photo = pandora_draw::Deep::new(w, h, p.space, std::mem::take(&mut p.rgba));
+        let mut px = std::mem::take(&mut p.rgba);
+        pandora_draw::heal(&mut px, w, h, &look["heal"]);
+        let photo = pandora_draw::Deep::new(w, h, p.space, px);
         let frame = pandora_draw::Frame::read(&look["geometry"], w, h);
         let px = pandora_draw::draw_framed(&photo, &read, &frame, colours);
         (w, h) = frame.out;
@@ -117,8 +119,9 @@ pub fn output(path: &str, s: &Settings, made: &Made) -> Output {
     }
 }
 
-/// reproduce <manifest> <photo> [-o <new photo>]: 0 only when it is the same picture.
-pub fn reproduce(manifest: &str, photo: &str, output: Option<&str>) -> Result<(), Stop> {
+/// reproduce <manifest> <photo> [-o <new photo>]: 0 only when it is the same
+/// picture, or when the manifest does not say what came out.
+pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&str>) -> Result<(), Stop> {
     let small = fs::metadata(manifest).is_ok_and(|m| m.is_file() && m.len() <= LIMITS.file_size as u64 * 4);
     let text = fs::read_to_string(manifest).ok().filter(|_| small);
     let text = text.ok_or_else(|| {
@@ -127,10 +130,16 @@ pub fn reproduce(manifest: &str, photo: &str, output: Option<&str>) -> Result<()
             LIMITS.file_size / 1024
         ))
     })?;
-    let m = Manifest::read(&text, &file_name(manifest)).map_err(|e| {
+    let mut m = Manifest::read(&text, &file_name(manifest)).map_err(|e| {
         e.iter().for_each(show);
         Mistake(String::new())
     })?;
+    let new = m.output.pixels.is_empty();
+    if new && to.is_none() {
+        return Err(Usage(
+            "This manifest does not say what came out, so there is nothing to compare with. Say where the photo goes, like: -o new.jpg".into(),
+        ));
+    }
     let bytes = read_photo(photo)?;
     if sha256(&bytes) != m.photo.sha256 {
         return Err(Mistake(format!(
@@ -138,7 +147,7 @@ pub fn reproduce(manifest: &str, photo: &str, output: Option<&str>) -> Result<()
             m.photo.file
         )));
     }
-    let o = &m.output;
+    let o = m.output.clone();
     let (Some(format), Some(colours), Some(keep)) = (find(&FORMATS, &o.format), find(&COLOURS, &o.colours), find(&KEEP, &o.keep)) else {
         return Err(Mistake("This manifest is not complete.".into()));
     };
@@ -150,10 +159,10 @@ pub fn reproduce(manifest: &str, photo: &str, output: Option<&str>) -> Result<()
         keep,
     };
     let (made, _) = make(photo, &bytes, |_| Ok(m.full_look()), &s)?;
-    if let Some(to) = output {
+    if let Some(to) = to {
         fs::write(to, &made.bytes).map_err(|e| Mistake(format!("Cannot write {to}: {e}")))?;
     }
-    if made.pixels != o.pixels {
+    if !new && made.pixels != o.pixels {
         let own = env!("CARGO_PKG_VERSION");
         let why = if m.engine == own {
             "Was the manifest changed?".to_string()
@@ -162,19 +171,29 @@ pub fn reproduce(manifest: &str, photo: &str, output: Option<&str>) -> Result<()
         };
         return Err(Mistake(format!("Not the same picture. {why}")));
     }
-    let same = if sha256(&made.bytes) == o.sha256 {
+    let same = if new {
+        "Made. There was nothing to compare it with."
+    } else if sha256(&made.bytes) == o.sha256 {
         "The same file, to the last byte."
     } else {
         "The same picture, pixel for pixel. The file around it differs."
     };
-    println!("{}: {same}", safe(output.unwrap_or(photo)));
+    println!("{}: {same}", safe(to.unwrap_or(photo)));
+    if let Some(path) = again {
+        m.engine = env!("CARGO_PKG_VERSION").into();
+        m.output = self::output(to.unwrap_or(&o.file), &s, &made);
+        fs::write(path, m.write()).map_err(|e| Mistake(format!("Cannot write {path}: {e}")))?;
+        println!("{}: how it was made", safe(path));
+    }
     Ok(())
 }
 
 /// Another file of the same name is never written over.
-pub fn free(path: &str) -> Result<(), Stop> {
-    if Path::new(path).exists() {
-        return Err(Usage(format!("{path} is already there. Pick another name for the manifest.")));
+pub fn free(path: &str, photo: Option<&str>) -> Result<(), Stop> {
+    if Path::new(path).exists() || photo == Some(path) {
+        return Err(Usage(format!(
+            "{path} is already there, or the name of the new photo. Pick another name for the manifest."
+        )));
     }
     Ok(())
 }
