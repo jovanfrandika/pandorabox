@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: raw
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 2
   develop: 2
   photo:
@@ -17,7 +17,7 @@ spec:
     focalLength: 85
   files: # where the look came from
     - file: "lamp.yaml"
-      sha256: "f5607c82540110cc7f32d340431a0780674c02a37dca8ffe2f9f2764f9f0e2a0"
+      sha256: "12de824e2941e9989303f6585ba2c7dd06dd4c1dc2b7feb02df77dc4b96622f0"
   look:
     contrast: 10
     tint: 6

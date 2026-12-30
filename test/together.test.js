@@ -49,7 +49,7 @@ test('a manifest holds all of it, and `develop` only for RAW', () => {
 });
 
 test('the terminal makes RAW pictures of a pipeline again, and never in the other light unsaid', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pandorabox-')), run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
+  const dir = mkdtempSync(join(tmpdir(), 'aureliano-')), run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
   try {
     copyFileSync(join(root, 'rust/crates/cli/tests/app/raw.dng'), join(dir, 'raw.dng'));
     for (const [f, t] of Object.entries({ ...FILES, 'all.yaml': ALL })) writeFileSync(join(dir, f), t);

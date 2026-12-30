@@ -1,12 +1,12 @@
 //! The numbers of a sensor -> its light, in colour. FlashRaw reads the file and works
 //! out the colours. It is large, young and partly `unsafe`, so all it does is here,
 //! apart from the rest: this crate can run in a sandbox, see raw-guest.
+use aureliano_colour::{between, times, Space, M3};
+pub use aureliano_raw_facts::Why;
+use aureliano_raw_facts::{Reader, MAX_SENSOR};
 use flashraw::{
     Backend, ColorSpace, CorruptionPolicy, DecodeOptions, Demosaic, Error, FlashRaw, Highlights, Limits, NoiseReduction, OutputFormat, RawFormat, RawPixelData,
 };
-use pandora_colour::{between, times, Space, M3};
-pub use pandora_raw_facts::Why;
-use pandora_raw_facts::{Reader, MAX_SENSOR};
 
 /// Checked before anything is taken.
 const MAX_MEMORY: u64 = 3 << 30;

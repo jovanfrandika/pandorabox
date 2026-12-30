@@ -1,6 +1,6 @@
 //! Which part of the photo is shown, and how it lies: geometry.js of the app.
 //! A point (0..1) of the picture goes through one map to a point of the photo.
-use pandora_colour::{decode, encode, sin_cos};
+use aureliano_colour::{decode, encode, sin_cos};
 use rayon::prelude::*;
 use serde_json::Value;
 

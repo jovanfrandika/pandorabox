@@ -3,7 +3,7 @@
 //! every access to it is checked, and there is nothing in it to call. Whatever a photo
 //! makes it do, it can only give a wrong picture, or be stopped.
 #![forbid(unsafe_code)]
-use pandora_raw_facts::{Why, MAX_SENSOR};
+use aureliano_raw_facts::{Why, MAX_SENSOR};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
@@ -152,7 +152,7 @@ mod tests {
     fn the_same_as_without_a_sandbox() {
         let file = include_bytes!("../../cli/tests/app/raw.dng");
         for wide in [false, true] {
-            let (a, b) = (read(file, wide).unwrap(), pandora_raw::read(file.to_vec(), wide).unwrap());
+            let (a, b) = (read(file, wide).unwrap(), aureliano_raw::read(file.to_vec(), wide).unwrap());
             assert_eq!((a.w, a.h, a.how, a.exif), (b.w, b.h, b.how, b.exif));
             assert!(a.rgba.iter().flat_map(|p| &p[..3]).eq(&b.rgb));
         }
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn what_is_not_a_photo() {
         for bad in [&b""[..], b"II*\0", b"FUJIFILM", &[7; 5000]] {
-            assert_eq!(read(bad, true).unwrap_err(), pandora_raw::read(bad.to_vec(), true).unwrap_err());
+            assert_eq!(read(bad, true).unwrap_err(), aureliano_raw::read(bad.to_vec(), true).unwrap_err());
         }
     }
 

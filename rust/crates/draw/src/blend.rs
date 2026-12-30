@@ -2,7 +2,7 @@
 use crate::look::read_shape;
 use crate::look2::{Area, Mask2, Settings};
 use crate::maps2::Deep;
-use pandora_colour::{decode, encode, Space};
+use aureliano_colour::{decode, encode, Space};
 use rayon::prelude::*;
 use serde_json::Value;
 

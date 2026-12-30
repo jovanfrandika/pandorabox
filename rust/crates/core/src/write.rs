@@ -1,4 +1,4 @@
-//! A finished look -> a Pandora file.
+//! A finished look -> an Aureliano file.
 use crate::formula::Val;
 use crate::js;
 use crate::names::to_name;

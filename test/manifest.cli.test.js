@@ -18,7 +18,7 @@ for (const [name, { photo }] of Object.entries(MADE)) {
 }
 
 test('manifest: written, read back, and never fooled', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pandorabox-')), run = sh(dir);
+  const dir = mkdtempSync(join(tmpdir(), 'aureliano-')), run = sh(dir);
   const read = (f) => readFileSync(join(dir, f), 'utf8'), write = (f, t) => writeFileSync(join(dir, f), t);
   try {
     copyFileSync(join(root, 'rust/crates/cli/tests/app/phone.jpg'), join(dir, 'My photo.jpg'));
@@ -28,7 +28,7 @@ test('manifest: written, read back, and never fooled', () => {
     let r = run('apply', 'My photo.jpg', 'look.yaml', 'sky.yaml', '--set', 'test.much=33', '-o', 'out.jpg', '--manifest', 'edit.yaml');
     assert.equal(r.status, 0, r.stderr);
     const text = read('edit.yaml');
-    assert.match(text, /^apiVersion: pandora\/v1\nkind: Edit\nmetadata:\n {2}name: my-photo\nspec:\n {2}engine: "\d/);
+    assert.match(text, /^apiVersion: aureliano\/v1\nkind: Edit\nmetadata:\n {2}name: my-photo\nspec:\n {2}engine: "\d/);
     for (const part of [/process: 2/, /contrast: 33/, /- \[0, 0\.33333333/, /from: \[33\.3333%, 0%\]/, /hue: 12/, /colours: p3/, /keep: nothing/]) assert.match(text, part);
     assert.ok(!text.includes(dir) && !text.includes('much'), 'no folders and no formulas');
 
@@ -116,9 +116,9 @@ test('manifest: written, read back, and never fooled', () => {
     copyFileSync(join(root, 'rust/crates/cli/tests/app/picture.png'), join(dir, 'x.png'));
     for (const [args, status, message] of [
       [['reproduce', 'changed.yaml', 'My photo.jpg'], 1, /Not the same picture\. Was the manifest changed/],
-      [['reproduce', 'other.yaml', 'My photo.jpg'], 1, /made with Pandorabox 0\.0\.1/],
+      [['reproduce', 'other.yaml', 'My photo.jpg'], 1, /made with Aureliano 0\.0\.1/],
       [['reproduce', 'formula.yaml', 'My photo.jpg'], 1, /formula\.yaml:\d+:\d+/],
-      [['reproduce', 'newer.yaml', 'My photo.jpg'], 1, /newer Pandorabox/],
+      [['reproduce', 'newer.yaml', 'My photo.jpg'], 1, /newer Aureliano/],
       [['reproduce', 'half.yaml', 'My photo.jpg'], 1, /sha256 of the pixels/],
       [['reproduce', 'other-half.yaml', 'My photo.jpg'], 1, /sha256 of the picture/],
       [['reproduce', 'extra.yaml', 'My photo.jpg'], 1, /no "command"/],

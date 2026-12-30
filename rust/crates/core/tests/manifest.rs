@@ -1,5 +1,5 @@
 //! Damaged manifests: read or refused, never a crash, and what is read is written back the same.
-use pandora_core::Manifest;
+use aureliano_core::Manifest;
 
 const HEALED: &str = include_str!("../../../../test/made/healed.yaml");
 const PAINTED: &str = include_str!("../../../../test/made/painted.yaml");

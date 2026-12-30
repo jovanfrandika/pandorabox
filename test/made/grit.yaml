@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: picture
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 2
   photo:
     file: "picture.png"
@@ -12,7 +12,7 @@ spec:
     height: 160
   files: # where the look came from
     - file: "grit.yaml"
-      sha256: "0a14630dde07f88d17e2f59e3efc4775e9f3bc83efcd610e6ae639c8e61b616a"
+      sha256: "8925d455b2471a5a37ffd118c7914666f844efd252e6a9adecf2b23793dd6df2"
   look:
     contrast: 22
     highlights: -30

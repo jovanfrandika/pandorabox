@@ -3,11 +3,11 @@ mod files;
 mod manifest;
 mod run;
 
+use aureliano_core::manifest::{file_name, LookFile, Manifest, PhotoFile, DEVELOP};
+use aureliano_core::{self as engine, Input, Problem, Type};
+use aureliano_photo::{Format, Keep};
 use files::{open, safe, File};
 use manifest::{find, make, read_photo, sha256, Settings, COLOURS, KEEP};
-use pandora_core::manifest::{file_name, LookFile, Manifest, PhotoFile, DEVELOP};
-use pandora_core::{self as engine, Input, Problem, Type};
-use pandora_photo::{Format, Keep};
 use serde_json::{json, Map, Value as Json};
 use std::{fs, path::Path, process::ExitCode, time::Instant};
 
@@ -22,16 +22,16 @@ type Res<T> = Result<T, Stop>;
 fn usage() -> String {
     format!(
         "Usage:
-  pandorabox apply <photo> <file>... -o <new photo>
-                                   Use Pandora files on a photo
-  pandorabox reproduce <manifest> <photo> [-o <new photo>] [--manifest <new file>]
+  aureliano apply <photo> <file>... -o <new photo>
+                                   Use Aureliano files on a photo
+  aureliano reproduce <manifest> <photo> [-o <new photo>] [--manifest <new file>]
                                    Make a photo again, and see if it is the same. The
                                    manifest is a file, or a finished photo that holds one
-  pandorabox run <pipeline> <photo> -o <folder>
+  aureliano run <pipeline> <photo> -o <folder>
                                    Make every picture of a pipeline
-  pandorabox check <file>...       Look for mistakes, also in the manifest a photo holds
-  pandorabox values <file>         List the values you can change
-  pandorabox render <file>...      Print the finished settings as JSON
+  aureliano check <file>...        Look for mistakes, also in the manifest a photo holds
+  aureliano values <file>          List the values you can change
+  aureliano render <file>...       Print the finished settings as JSON
 
 For apply and render:
   --set name=value                 Change a value

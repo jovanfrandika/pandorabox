@@ -1,12 +1,12 @@
-# Pandorabox
+# Aureliano
 
-The engine for **Pandora files**: photo presets in YAML, with values and formulas.
+The engine for **Aureliano files**: photo presets in YAML, with values and formulas.
 
-A normal preset is a list of fixed numbers. A Pandora preset can have values you
+A normal preset is a list of fixed numbers. An Aureliano preset can have values you
 change, formulas, and rules that depend on the photo:
 
 ```yaml
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Preset
 metadata:
   name: night-street
@@ -28,7 +28,7 @@ spec:
 The shape is that of Kubernetes. The photo is the cluster: apply as many files to
 it as you like, and a later one replaces the settings it has itself.
 
-Pandorabox reads the files, checks them, and works out the finished settings.
+Aureliano reads the files, checks them, and works out the finished settings.
 It is written in Rust. As a command it also draws the photo, without a browser or
 a graphics card. Web pages and Node.js use it as WebAssembly.
 
@@ -37,7 +37,7 @@ the sky, and `kind: Geometry` takes out the faults of the lens, turns it, crops 
 makes it smaller. `kind: Pipeline` puts files in jobs, one on top of another, and makes
 several pictures of one photo, or one picture of several.
 
-- [Pandora file reference](docs/reference.md)
+- [Aureliano file reference](docs/reference.md)
 - [Examples](examples), with eight [film looks](examples/film)
 
 ## Try it
@@ -45,24 +45,24 @@ several pictures of one photo, or one picture of several.
 You need [Rust](https://rustup.rs), and Node.js 22 or newer for the build scripts.
 
 ```sh
-git clone https://github.com/spelvia/pandorabox.git
-cd pandorabox
+git clone https://github.com/spelvia/aureliano.git
+cd aureliano
 npm run rust:build
 
-rust/target/release/pandorabox check examples/*.yaml
-rust/target/release/pandorabox values examples/night-street.yaml
-rust/target/release/pandorabox render examples/night-street.yaml --photo iso=6400 --set mood=80
+rust/target/release/aureliano check examples/*.yaml
+rust/target/release/aureliano values examples/night-street.yaml
+rust/target/release/aureliano render examples/night-street.yaml --photo iso=6400 --set mood=80
 
 # several files on one photo
-rust/target/release/pandorabox render examples/base/film.yaml examples/clean-raw.yaml --photo iso=6400 --set film.strength=80
+rust/target/release/aureliano render examples/base/film.yaml examples/clean-raw.yaml --photo iso=6400 --set film.strength=80
 ```
 
 ## Use it on a photo
 
 ```sh
-rust/target/release/pandorabox apply photo.jpg examples/base/film.yaml examples/masks/darken-sky.yaml -o new.jpg
-rust/target/release/pandorabox apply photo.jpg examples/night-street.yaml -o new.png --set mood=80
-rust/target/release/pandorabox apply photo.jpg examples/base/film.yaml examples/square.yaml -o small.jpg --long-side 800
+rust/target/release/aureliano apply photo.jpg examples/base/film.yaml examples/masks/darken-sky.yaml -o new.jpg
+rust/target/release/aureliano apply photo.jpg examples/night-street.yaml -o new.png --set mood=80
+rust/target/release/aureliano apply photo.jpg examples/base/film.yaml examples/square.yaml -o small.jpg --long-side 800
 ```
 
 It opens JPEG, PNG and [RAW photos](docs/reference.md#raw-photos), turns them upright, and
@@ -78,8 +78,8 @@ WebP and HEIC cannot be opened yet.
 
 ```sh
 mkdir finished
-rust/target/release/pandorabox run examples/two-versions.yaml photo.jpg -o finished
-rust/target/release/pandorabox run examples/two-versions.yaml photo.jpg -o finished --only base
+rust/target/release/aureliano run examples/two-versions.yaml photo.jpg -o finished
+rust/target/release/aureliano run examples/two-versions.yaml photo.jpg -o finished --only base
 ```
 
 A [pipeline](docs/reference.md#pipelines) says which files make which picture. `--only` shows
@@ -89,29 +89,30 @@ the picture after one job, to see what it does. A job can also
 ### Make the same picture again
 
 ```sh
-rust/target/release/pandorabox apply photo.jpg examples/masks/cold-shadows.yaml -o new.jpg --manifest new.yaml
-rust/target/release/pandorabox reproduce new.yaml photo.jpg
+rust/target/release/aureliano apply photo.jpg examples/masks/cold-shadows.yaml -o new.jpg --manifest new.yaml
+rust/target/release/aureliano reproduce new.yaml photo.jpg
 ```
 
 A [manifest](docs/reference.md#manifests) has everything that went into one picture,
 and `reproduce` gives the same file, to the last byte, on any computer. CI checks
-that on Linux, Windows and macOS.
+that on Linux and macOS. It is not tested on Windows.
 
 For a RAW photo it also says [how the photo starts](docs/reference.md#how-a-raw-photo-starts), so
 that edits from before a correction in version 0.16 keep their look.
 
 A finished photo can [hold its manifest](docs/reference.md#stored-in-the-photo) itself, also
-one exported from Pandora in the browser:
+one exported from [Diego Studio](https://diego.spelvia.com), the editor in the browser
+that uses this engine ([manual](https://docs.diego.spelvia.com)):
 
 ```sh
-rust/target/release/pandorabox apply photo.jpg examples/masks/cold-shadows.yaml -o new.jpg --store-manifest
-rust/target/release/pandorabox reproduce new.jpg photo.jpg
+rust/target/release/aureliano apply photo.jpg examples/masks/cold-shadows.yaml -o new.jpg --store-manifest
+rust/target/release/aureliano reproduce new.jpg photo.jpg
 ```
 
 ## Use it in a program
 
 ```js
-import { apply, applyJob, compile, readManifest, readPipeline, update, updatePipeline, write, writeManifest } from 'pandorabox';
+import { apply, applyJob, compile, readManifest, readPipeline, update, updatePipeline, write, writeManifest } from 'aureliano';
 
 const { preset, errors } = compile(text, {
   file: 'night-street.yaml',
@@ -137,18 +138,18 @@ updatePipeline(text, 'new', { add: { from: 'base', file: 'square.yaml' } }); // 
 applyJob(text, 'base', { file: 'two-versions.yaml', photo, load }); // { runs, look, masks, errors }: what one job does to this photo
 ```
 
-Install it from the package of a [release](https://github.com/spelvia/pandorabox/releases): it has the
+Install it from the package of a [release](https://github.com/spelvia/aureliano/releases): it has the
 WebAssembly in it, and no dependencies. The code above is for Node.js. In a
-browser, load the bytes of `pandorabox/pandora.wasm` yourself:
+browser, load the bytes of `aureliano/aureliano.wasm` yourself:
 
 ```js
-import { createEngine } from 'pandorabox/engine';
+import { createEngine } from 'aureliano/engine';
 
 const { apply, compile, update, write } = createEngine(bytes);
 ```
 
 A page needs `'wasm-unsafe-eval'` in its `script-src` for it. CI builds the package from the tagged commit; check that with
-`gh attestation verify pandorabox-*.tgz --repo spelvia/pandorabox`.
+`gh attestation verify aureliano-*.tgz --repo spelvia/aureliano`.
 
 ## Safety
 
@@ -185,13 +186,12 @@ it by itself. To test it with a decoder that is broken on purpose, and to see ho
 a one can run:
 
 ```sh
-cd rust && cargo test --release -p pandora-raw-box --features broken
-cd rust && cargo test --release -p pandora-raw-box --features broken -- --ignored --nocapture
+cd rust && cargo test --release -p aureliano-raw-box --features broken
+cd rust && cargo test --release -p aureliano-raw-box --features broken -- --ignored --nocapture
 ```
 
-CI runs all of this on Linux and Windows with every supported Node.js, and weekly on
-macOS, with a minimum for coverage, a check for known holes in dependencies, and
-CodeQL.
+CI runs all of this on Linux with every supported Node.js, and weekly on macOS, with a minimum
+for coverage, a check for known holes in dependencies, and CodeQL. It is not tested on Windows.
 
 ## Licence
 
@@ -205,4 +205,8 @@ CodeQL.
 - **Patch** (0.5.0 to 0.5.1): fixes and additions that leave existing files and photos as they were.
 
 To release, change `version` in `package.json`, `package-lock.json` and `rust/Cargo.toml` (a test checks that they agree) and merge.
-CI then makes the tag and the release. The version of the file format, `pandora/v1`, is separate.
+CI then makes the tag and the release. The version of the file format, `aureliano/v1`, is separate.
+
+Before 0.18.0 this was called Pandorabox, and files said `pandora/v1`. Those are not read any
+more: change that line to `apiVersion: aureliano/v1`, and the rest can stay. A manifest that such
+a version stored in a photo is not found either.

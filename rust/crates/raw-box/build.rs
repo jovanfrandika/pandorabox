@@ -1,4 +1,4 @@
-//! pandora-raw -> WebAssembly without imports -> Rust without unsafe code.
+//! aureliano-raw -> WebAssembly without imports -> Rust without unsafe code.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use wasm2rs::{FileContent, SplitOptions, TranspileOptions, Transpiler};
@@ -12,9 +12,9 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=../../Cargo.lock");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    translate(&build("pandora-raw-guest", &out), &out.join("guest"));
+    translate(&build("aureliano-raw-guest", &out), &out.join("guest"));
     if std::env::var_os("CARGO_FEATURE_BROKEN").is_some() {
-        translate(&build("pandora-raw-broken", &out), &out.join("broken"));
+        translate(&build("aureliano-raw-broken", &out), &out.join("broken"));
     }
 }
 

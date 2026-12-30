@@ -2,8 +2,8 @@
 //! file and works out the colours; the rest is what the app does after LibRaw.
 use crate::exif::Exif;
 use crate::open::{check, upright, DeepPicture, DAMAGED, MAX_PIXELS};
-use pandora_colour::{keep_light, kept_light, power, Space};
-use pandora_raw_facts::{Why, MAX_SENSOR};
+use aureliano_colour::{keep_light, kept_light, power, Space};
+use aureliano_raw_facts::{Why, MAX_SENSOR};
 
 /// Whether a file starts like the photos of a camera's sensor do.
 pub fn is_raw(b: &[u8]) -> bool {
@@ -33,7 +33,7 @@ pub(crate) enum Opened {
 
 /// space: Wide for process 2, Srgb for process 1. develop: as in a manifest, for process 2.
 pub(crate) fn open(bytes: &[u8], space: Space, develop: u8) -> Result<Opened, String> {
-    let s = match pandora_raw_box::read(bytes, space == Space::Wide) {
+    let s = match aureliano_raw_box::read(bytes, space == Space::Wide) {
         Ok(s) => s,
         Err((why, how)) => return preview(bytes, how, why),
     };

@@ -1,6 +1,6 @@
 //! Turning, cropping, straightening and making smaller.
-use pandora_colour::Space;
-use pandora_draw::{draw_framed, Deep, Frame, Look2};
+use aureliano_colour::Space;
+use aureliano_draw::{draw_framed, Deep, Frame, Look2};
 use serde_json::{json, Value};
 
 type Px = [u16; 4];

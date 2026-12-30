@@ -1,6 +1,6 @@
 # A bright and a dark version of one photo, put together: the dark one at the top.
-#   pandorabox run examples/bright-and-dark.yaml photo.jpg -o finished
-apiVersion: pandora/v1
+#   aureliano run examples/bright-and-dark.yaml photo.jpg -o finished
+apiVersion: aureliano/v1
 kind: Pipeline
 metadata:
   name: bright-and-dark

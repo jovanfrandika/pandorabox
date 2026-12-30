@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: phone
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 2
   photo:
     file: "phone.jpg"
@@ -12,7 +12,7 @@ spec:
     height: 240
   files: # where the look came from
     - file: "neon.yaml"
-      sha256: "b81e55995b966527a6c6a709b26c077d013a242f7220163558001b56c7c3f24f"
+      sha256: "2c3d9829f2b09892a61fb0b182800f82fed1da27159b3079952d7baa9871874a"
   look:
     highlights: -15
     temperature: -14

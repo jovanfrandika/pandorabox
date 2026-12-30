@@ -8,7 +8,7 @@ use crate::look::Shape;
 use crate::look2::{Area, Curves, Look2, Mask2, Settings};
 use crate::maps::lerp;
 use crate::maps2::{around, stops, Around, Deep};
-use pandora_colour::{atan2, bend, between, cos, decode, dot, encode, exp, exp2, log2, pow, sin, smoothstep, times, Space, Tables, LUMA, M3, V3};
+use aureliano_colour::{atan2, bend, between, cos, decode, dot, encode, exp, exp2, log2, pow, sin, smoothstep, times, Space, Tables, LUMA, M3, V3};
 use rayon::prelude::*;
 use std::f32::consts::PI;
 

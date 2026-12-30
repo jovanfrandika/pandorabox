@@ -1,5 +1,5 @@
 //! The order of jobs: what a job needs comes before it, and few pictures wait.
-use pandora_core::pipeline::order;
+use aureliano_core::pipeline::order;
 
 /// The most pictures there are at a time, without the photo.
 fn most(inputs: &[Vec<usize>], list: &[usize]) -> usize {

@@ -135,7 +135,7 @@ impl Source {
             match &src.root {
                 Some(n) if n.is_null() => src.root = None,
                 Some(n) if n.map().is_none() => {
-                    errors.push(src.place(n.at).problem(format!("A Pandora file starts with \"apiVersion: {API_VERSION}\".")));
+                    errors.push(src.place(n.at).problem(format!("An Aureliano file starts with \"apiVersion: {API_VERSION}\".")));
                     src.root = None;
                 }
                 _ => {}

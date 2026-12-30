@@ -77,7 +77,7 @@ impl<T: Sample> Photo<T> {
     }
     /// From the kept numbers to those of the photo as it starts.
     pub(crate) fn gain(&self) -> f32 {
-        self.raw.map_or(1.0, |base| pandora_colour::pow(base, 1.0 / 2.2))
+        self.raw.map_or(1.0, |base| aureliano_colour::pow(base, 1.0 / 2.2))
     }
     #[inline]
     pub fn at(&self, x: isize, y: isize) -> [f32; 3] {

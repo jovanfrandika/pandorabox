@@ -55,11 +55,11 @@ test('a formula past the end of a slider stops there; a plain number is a mistak
 });
 
 test('problems point at the right place', () => {
-  bad('look:\n  contrast: 1\n', /apiVersion: pandora\/v1/, [1, 1]);
+  bad('look:\n  contrast: 1\n', /apiVersion: aureliano\/v1/, [1, 1]);
   bad('', /apiVersion/, [1, 1]);
-  bad('pandora: 1\nlook:\n  contrast: 1\n', /apiVersion/, [1, 1]);
-  bad('apiVersion: pandora/v2\n', /apiVersion: pandora\/v1/, [1, 13]);
-  bad('apiVersion: pandora/v1\n', /kind: Preset/);
+  bad('aureliano: 1\nlook:\n  contrast: 1\n', /apiVersion/, [1, 1]);
+  bad('apiVersion: aureliano/v2\n', /apiVersion: aureliano\/v1/, [1, 13]);
+  bad('apiVersion: aureliano/v1\n', /kind: Preset/);
   bad(HEAD.replace('Preset', 'Pod'), /kind: Preset/, [2, 7]);
   bad(HEAD.replace('  name: test\n', ''), /Give it a name/);
   bad(HEAD.replace('test', 'Night Street'), /like "night-street"/, [4, 9]);

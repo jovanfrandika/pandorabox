@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { file } from './kit.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const bin = process.env.BIN ?? join(root, 'rust/target/release/pandorabox');
+const bin = process.env.BIN ?? join(root, 'rust/target/release/aureliano');
 const run = (args, cwd = root) => spawnSync(bin, args, { cwd, encoding: 'utf8' });
 
 test('render uses the photo and the values', () => {
@@ -34,7 +34,7 @@ test('render applies several files, the last one wins', () => {
 });
 
 test('extends cannot read files outside the folder, by path or by link', () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'pandorabox-')));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aureliano-')));
   try {
     mkdirSync(join(dir, 'in'));
     writeFileSync(join(dir, 'secret.yaml'), file('look:\n  contrast: 42\n'));
@@ -49,7 +49,7 @@ test('extends cannot read files outside the folder, by path or by link', () => {
 });
 
 test('a mistake shows its place, without terminal codes', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pandorabox-'));
+  const dir = mkdtempSync(join(tmpdir(), 'aureliano-'));
   try {
     writeFileSync(join(dir, 'a.yaml'), file('look:\n  "a\\e[31mb": 1\n'));
     const r = run(['check', 'a.yaml'], dir);

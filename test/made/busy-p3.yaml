@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: phone
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 2
   photo:
     file: "phone.jpg"
@@ -12,11 +12,11 @@ spec:
     height: 240
   files: # where the look came from
     - file: "busy.yaml"
-      sha256: "c89c1893cf94c56359ca436d517b0dd93ec172d65ab38ff88f3df28ff2ed0270"
+      sha256: "2e9e4c64de6520890c19e63e2600020d7fa9a881640805568aa952fa90a7470b"
     - file: "cold-shadows.yaml"
-      sha256: "4b3db4fc8ac845e5922d1bf208e4ece818853c54cc7d9dd1d2efca867bcb70a6"
+      sha256: "a6158e423e0237393bebf512e60feec14e62a00467e0f1e19fd9ef8976989d6a"
     - file: "spotlight.yaml"
-      sha256: "76ffa5143bde10497818f7c0bfd0dc0f8a92256dfc4c5e1b33428b1a487e1b73"
+      sha256: "857d4cb7b546d951abaf9268e3af6304b4777ea9d9979b6f33084c88f915812e"
   look:
     exposure: 35
     brightness: 5

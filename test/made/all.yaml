@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: all-all
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 2
   photo:
     file: "phone.jpg"
@@ -13,15 +13,15 @@ spec:
     iso: 6400
   files: # where the look came from
     - file: "all.yaml"
-      sha256: "d6d2a39e9ea9013b91e17b6ff7f758bf1fb9ffdd3a47bf7d69cdce04f09a95d5"
+      sha256: "6491faf6da8b8416e6f051b522c8a17b50a05d87fdae192bbafe3b48953364b8"
     - file: "lamp.yaml"
-      sha256: "f5607c82540110cc7f32d340431a0780674c02a37dca8ffe2f9f2764f9f0e2a0"
+      sha256: "12de824e2941e9989303f6585ba2c7dd06dd4c1dc2b7feb02df77dc4b96622f0"
     - file: "lamplight.yaml"
-      sha256: "b9365de3544da8a621a5a4d80ff98be759840a34328c9d1529510b80da73ada6"
+      sha256: "e4e7cfc91c27b0100b4a8f52d435842cd284564b512541a55a65505a98893fdc"
     - file: "neon.yaml"
-      sha256: "b81e55995b966527a6c6a709b26c077d013a242f7220163558001b56c7c3f24f"
+      sha256: "2c3d9829f2b09892a61fb0b182800f82fed1da27159b3079952d7baa9871874a"
     - file: "grit.yaml"
-      sha256: "0a14630dde07f88d17e2f59e3efc4775e9f3bc83efcd610e6ae639c8e61b616a"
+      sha256: "8925d455b2471a5a37ffd118c7914666f844efd252e6a9adecf2b23793dd6df2"
   jobs: # each on top of the one before it, or of its "from"
     - name: "lamp"
       look:

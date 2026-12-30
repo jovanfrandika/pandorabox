@@ -1,7 +1,7 @@
 //! What the host may ask: room for a file, and to read it. One file per instance.
 #![cfg(target_arch = "wasm32")]
 #![allow(unsafe_code, static_mut_refs)]
-use pandora_raw::read;
+use aureliano_raw::read;
 
 static mut FILE: Vec<u8> = Vec::new();
 static mut REST: (Vec<u8>, Vec<u16>) = (Vec::new(), Vec::new());

@@ -1,5 +1,5 @@
 [package]
-name = "pandora-colour"
+name = "aureliano-colour"
 description = "Colour maths that gives the same numbers on every computer."
 version.workspace = true
 edition.workspace = true

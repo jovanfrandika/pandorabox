@@ -1,6 +1,6 @@
 [package]
-name = "pandora-raw-guest"
-description = "pandora-raw as WebAssembly without imports: it can reach nothing but its own memory."
+name = "aureliano-raw-guest"
+description = "aureliano-raw as WebAssembly without imports: it can reach nothing but its own memory."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ repository.workspace = true
 crate-type = ["cdylib"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-pandora-raw = { path = "../raw" }
+aureliano-raw = { path = "../raw" }
 
 # Not those of the workspace: this is where unsafe code is held.
 [lints]

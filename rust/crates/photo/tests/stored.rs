@@ -1,6 +1,7 @@
 //! Manifests stored in photos. The files in test/stored were made by the web app's own
-//! code (its embedManifest, tiffXmp and manifestFor, version 0.10.0), and so were the sums.
-use pandora_photo::{embed, is_photo, manifest_in, open, Format};
+//! code (its embedManifest, tiffXmp and manifestFor, version 0.10.0), and so were the sums. The
+//! names in them were changed for 0.18.0, by the same code with the new names.
+use aureliano_photo::{embed, is_photo, manifest_in, open, Format};
 use sha2::{Digest, Sha256};
 
 const MOST: usize = 8 * 1024 * 1024;
@@ -20,7 +21,7 @@ fn long() -> String {
 fn what_the_app_wrote_is_read() {
     for (kind, b) in APP {
         let text = manifest_in(b, MOST).expect(kind);
-        assert!(text.starts_with("apiVersion: pandora/v1\nkind: Edit\n"), "{kind}");
+        assert!(text.starts_with("apiVersion: aureliano/v1\nkind: Edit\n"), "{kind}");
         assert!(text.contains("file: \"Phone é & <1>.jpg\""), "{kind}: {text}");
         assert_eq!(text.contains("iso: 400"), kind == "jpg", "only with the photo's details");
         assert!(is_photo(b));
@@ -31,8 +32,8 @@ fn what_the_app_wrote_is_read() {
 #[test]
 fn written_like_the_app_does() {
     for (b, format, sum) in [
-        (PHONE, Format::Jpeg, "39c7d0bcf0378ea4d8af4792b6250b60f06e524371e1041ecaeacf4c691d505d"),
-        (PICTURE, Format::Png, "a32005cfdef317a315e7e856b6d5e412162fd907788879980606b75f8806a389"),
+        (PHONE, Format::Jpeg, "62fb196db0f2c7f35c2f815e5642399e316562dca6c6f43f70187d9bfd1432f3"),
+        (PICTURE, Format::Png, "3ed038e6ac56c17d817b6f3f09d3ee32beeb4054837255d407373b49cf463501"),
     ] {
         let out = embed(b, format, &long(), MOST).unwrap();
         let got: String = Sha256::digest(&out).iter().map(|b| format!("{b:02x}")).collect();
@@ -81,7 +82,7 @@ fn xmp(s: &str) -> Vec<u8> {
 fn from(s: &str) -> Option<String> {
     manifest_in(&with(&[xmp(s)]), MOST)
 }
-const NS: &str = "https://pandora.spelvia.com/ns/manifest/1.0/";
+const NS: &str = "https://diego.spelvia.com/ns/manifest/1.0/";
 
 #[test]
 fn written_in_another_way_by_another_program() {
@@ -154,7 +155,7 @@ fn pieces_of_a_jpeg_have_to_fit() {
     assert_eq!(manifest_in(&with(&[main(&id.to_lowercase()), piece(id, n, 0, x)]), MOST), None);
 }
 /// The MD5 of the text in that test.
-const SUM: &str = "16A10CEA2E6E901D85B13EE75B04772B";
+const SUM: &str = "43D9759BE9713806C31E81C04DC85F60";
 
 #[test]
 fn other_files_that_lie() {

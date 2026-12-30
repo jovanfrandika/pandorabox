@@ -3,12 +3,12 @@ use crate::files::{open, safe, File};
 use crate::manifest::{develop_of, find, pack, read_photo, sha256, store, summary, Made, Settings, COLOURS, FORMATS, KEEP};
 use crate::Stop::{self, Mistake, Usage};
 use crate::{show, whole_look};
-use pandora_colour::Space;
-use pandora_core::manifest::{file_name, LookFile, Manifest, Mixed, Output, PhotoFile, Step, DEVELOP};
-use pandora_core::pipeline::{Out, Pipeline};
-use pandora_core::Shape;
-use pandora_draw::{Deep, Frame, Look2};
-use pandora_photo::Exif;
+use aureliano_colour::Space;
+use aureliano_core::manifest::{file_name, LookFile, Manifest, Mixed, Output, PhotoFile, Step, DEVELOP};
+use aureliano_core::pipeline::{Out, Pipeline};
+use aureliano_core::Shape;
+use aureliano_draw::{Deep, Frame, Look2};
+use aureliano_photo::Exif;
 use serde_json::{json, Value as Json};
 use std::cell::RefCell;
 use std::{collections::HashMap, fs, path::Path, rc::Rc, time::Instant};
@@ -51,7 +51,7 @@ pub fn blend(name: &str, base: Rc<Deep>, with: Rc<Deep>, b: &Mixed) -> Result<Rc
     };
     let (base, with) = (ready(base)?, ready(with)?);
     let mask = b.mask.as_ref().map_or(Json::Null, Shape::json);
-    let px = pandora_draw::blend(&base, &with, f32::from(b.amount) / 100.0, &mask).map_err(|e| Mistake(format!("{}: {e}", safe(name))))?;
+    let px = aureliano_draw::blend(&base, &with, f32::from(b.amount) / 100.0, &mask).map_err(|e| Mistake(format!("{}: {e}", safe(name))))?;
     let (w, h) = (base.w, base.h);
     drop((base, with));
     Ok(Rc::new(Deep::new(w, h, Space::Wide, px)))
@@ -63,7 +63,7 @@ pub fn draw(photo: &Deep, look: &Json, out: Space) -> Result<(usize, usize, Pixe
     let (w, h) = (photo.w, photo.h);
     let read = Look2::read(look, w, h).map_err(Mistake)?;
     let frame = Frame::read(&look["geometry"], w, h);
-    let px = pandora_draw::draw_framed(photo, &read, &frame, out);
+    let px = aureliano_draw::draw_framed(photo, &read, &frame, out);
     Ok((frame.out.0, frame.out.1, px))
 }
 pub fn nothing() -> Json {
@@ -219,15 +219,15 @@ impl Run<'_> {
         let start = Instant::now();
         let own = if self.space == Space::Srgb { Space::Srgb } else { Space::P3 };
         let s = Settings {
-            format: find(&FORMATS, &o.format).unwrap_or(pandora_photo::Format::Jpeg),
+            format: find(&FORMATS, &o.format).unwrap_or(aureliano_photo::Format::Jpeg),
             quality: o.quality,
             colours: o.colours.as_deref().and_then(|c| find(&COLOURS, c)),
             bits: o.bits,
-            keep: find(&KEEP, &o.keep).unwrap_or(pandora_photo::Keep::Nothing),
+            keep: find(&KEEP, &o.keep).unwrap_or(aureliano_photo::Keep::Nothing),
         };
         let colours = s.colours.unwrap_or(own);
         let (w, h, px) = draw(&here.input, here.look.as_ref().unwrap_or(&nothing()), colours)?;
-        let (w, h, px) = pandora_draw::smaller(px, w, h, o.long_side as usize);
+        let (w, h, px) = aureliano_draw::smaller(px, w, h, o.long_side as usize);
         let made = pack(w, h, px, colours, &s, self.exif.as_ref())?;
         let mut m = if self.manifests || self.store {
             Some(self.manifest(here, o, path, &s, &made))
@@ -271,7 +271,7 @@ impl Run<'_> {
             jobs.push(Step::new("photo", None, &nothing()));
         }
         Manifest {
-            name: pandora_core::to_name(&format!("{}-{}", self.pipeline.name, o.name)),
+            name: aureliano_core::to_name(&format!("{}-{}", self.pipeline.name, o.name)),
             engine: env!("CARGO_PKG_VERSION").into(),
             process: 2,
             develop: self.develop,
@@ -331,7 +331,7 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
         }
     }
     let bytes = read_photo(photo)?;
-    let mut open = pandora_photo::open_deep(&bytes, DEVELOP).map_err(|e| Mistake(format!("{photo}: {e}")))?;
+    let mut open = aureliano_photo::open_deep(&bytes, DEVELOP).map_err(|e| Mistake(format!("{photo}: {e}")))?;
     let (w, h) = (open.w, open.h);
     crate::manifest::tell(photo, &open);
     let mut facts = open.facts();

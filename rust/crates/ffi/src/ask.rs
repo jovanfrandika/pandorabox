@@ -1,7 +1,7 @@
 //! Questions: { ask: "compile" | "render" | "apply" | "update" | ..., ... }.
 //! A file that `extends` needs and that did not come along is asked for:
 //! { need: ["base/film.yaml"] }. Ask again with it in `files`, null if there is none.
-use pandora_core::{self as engine, formula, Input, Part, Preset, Problem, Rendered, Shape, Type};
+use aureliano_core::{self as engine, formula, Input, Part, Preset, Problem, Rendered, Shape, Type};
 use serde_json::{json, Map, Value as Json};
 use std::cell::RefCell;
 

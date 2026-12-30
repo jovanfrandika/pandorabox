@@ -1,8 +1,8 @@
 //! For test/pixels in the app: the drawing next to what the app draws.
-use pandora_photo::{open, save, Format, Keep};
+use aureliano_photo::{open, save, Format, Keep};
 use std::fs;
 
-fn read(path: &str) -> Result<pandora_photo::Picture, String> {
+fn read(path: &str) -> Result<aureliano_photo::Picture, String> {
     open(&fs::read(path).map_err(|e| format!("{path}: {e}"))?).map_err(|e| format!("{path}: {e}"))
 }
 
@@ -13,7 +13,7 @@ pub fn draw(args: &[String]) -> Result<(), String> {
     };
     let p = read(photo)?;
     let look = serde_json::from_str(&fs::read_to_string(look).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let px = pandora_draw::draw(&pandora_draw::Photo::new(p.w, p.h, p.rgba), &pandora_draw::Look::read(&look, p.w, p.h)?);
+    let px = aureliano_draw::draw(&aureliano_draw::Photo::new(p.w, p.h, p.rgba), &aureliano_draw::Look::read(&look, p.w, p.h)?);
     fs::write(out, save(p.w, p.h, px, Format::Png, 100, None, Keep::Nothing)?).map_err(|e| e.to_string())
 }
 

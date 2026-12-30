@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { file } from './kit.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url)), app = join(root, 'rust/crates/cli/tests/app');
-const bin = process.env.BIN ?? join(root, 'rust/target/release/pandorabox');
+const bin = process.env.BIN ?? join(root, 'rust/target/release/aureliano');
 
-test('apply: a photo and Pandora files in, a new photo out', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pandorabox-'));
+test('apply: a photo and Aureliano files in, a new photo out', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aureliano-'));
   const run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
   try {
     copyFileSync(join(app, 'phone.jpg'), join(dir, 'in.jpg'));
@@ -45,7 +45,7 @@ test('apply: a photo and Pandora files in, a new photo out', () => {
 });
 
 test('RAW photos: the same commands, and what the camera wrote', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pandorabox-'));
+  const dir = mkdtempSync(join(tmpdir(), 'aureliano-'));
   const run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
   try {
     copyFileSync(join(app, 'raw.dng'), join(dir, 'in.dng'));

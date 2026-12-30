@@ -1,14 +1,14 @@
 //! The pictures in tests/app were drawn by the app on a graphics card. The same
-//! Pandora files have to give the same pictures here. To make them again, see
+//! Aureliano files have to give the same pictures here. To make them again, see
 //! test/pixels in the app.
-use pandora_core::{apply, Input};
+use aureliano_core::{apply, Input};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
 
 fn check(photo: &str, only: &[&str], worst: u8, share: f64) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples");
-    let read = |name: &str| pandora_photo::open(&fs::read(dir.join(name)).unwrap()).unwrap();
+    let read = |name: &str| aureliano_photo::open(&fs::read(dir.join(name)).unwrap()).unwrap();
     let cases: Value = serde_json::from_str(&fs::read_to_string(dir.join("cases.json")).unwrap()).unwrap();
     let load = |p: &str| fs::read_to_string(examples.join(p)).ok();
     let mut count = 0;
@@ -33,8 +33,8 @@ fn check(photo: &str, only: &[&str], worst: u8, share: f64) {
             "masks".into(),
             r.masks.iter().map(|m| json!({ "shape": m.shape.json(), "look": m.look })).collect(),
         );
-        let look = pandora_draw::Look::read(&look.into(), p.w, p.h).unwrap();
-        let got = pandora_draw::draw(&pandora_draw::Photo::new(p.w, p.h, p.rgba), &look);
+        let look = aureliano_draw::Look::read(&look.into(), p.w, p.h).unwrap();
+        let got = aureliano_draw::draw(&aureliano_draw::Photo::new(p.w, p.h, p.rgba), &look);
         let want = read(&format!("{}-{name}.png", photo.split('.').next().unwrap()));
         assert_eq!((want.w, want.h), (p.w, p.h), "{name}");
         let off: Vec<u8> = got

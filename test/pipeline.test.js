@@ -61,7 +61,7 @@ test('mistakes in a pipeline say where they are', () => {
 });
 
 test('run: the pictures, their manifests, and one job at a time', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pandorabox-')), run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
+  const dir = mkdtempSync(join(tmpdir(), 'aureliano-')), run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
   const bytes = (f) => readFileSync(join(dir, f)), write = (f, t) => writeFileSync(join(dir, f), t);
   const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
   try {
@@ -106,7 +106,7 @@ test('run: the pictures, their manifests, and one job at a time', () => {
     assert.match(run('run', 'pipe.yaml', 'p.jpg', '-o', 'out', '--only', 'nope').stderr, /no job "nope"\. Use one of: end,/);
     assert.match(run('run', 'pipe.yaml', 'p.jpg', '-o', 'nowhere').stderr, /not a folder/);
     assert.equal(run('run', 'pipe.yaml', 'p.jpg').status, 2);
-    assert.match(run('apply', 'p.jpg', 'pipe.yaml', '-o', 'x.jpg').stderr, /pandorabox run/);
+    assert.match(run('apply', 'p.jpg', 'pipe.yaml', '-o', 'x.jpg').stderr, /aureliano run/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
