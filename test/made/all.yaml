@@ -1,0 +1,124 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: all-all
+spec:
+  engine: "0.16.0"
+  process: 2
+  photo:
+    file: "phone.jpg"
+    sha256: "a364de0ba31f776d01bd4e801a2b530691aa93db806b24e0299d1aa457645f13"
+    width: 160
+    height: 240
+    iso: 6400
+  files: # where the look came from
+    - file: "all.yaml"
+      sha256: "d6d2a39e9ea9013b91e17b6ff7f758bf1fb9ffdd3a47bf7d69cdce04f09a95d5"
+    - file: "lamp.yaml"
+      sha256: "f5607c82540110cc7f32d340431a0780674c02a37dca8ffe2f9f2764f9f0e2a0"
+    - file: "lamplight.yaml"
+      sha256: "b9365de3544da8a621a5a4d80ff98be759840a34328c9d1529510b80da73ada6"
+    - file: "neon.yaml"
+      sha256: "b81e55995b966527a6c6a709b26c077d013a242f7220163558001b56c7c3f24f"
+    - file: "grit.yaml"
+      sha256: "0a14630dde07f88d17e2f59e3efc4775e9f3bc83efcd610e6ae639c8e61b616a"
+  jobs: # each on top of the one before it, or of its "from"
+    - name: "lamp"
+      look:
+        contrast: 10
+        tint: 6
+        kelvin: 4300
+      masks:
+        - name: "lamplight"
+          radial:
+            at: [30%, 60%]
+            size: [50%, 50%]
+            turn: 0
+            feather: 80
+          look:
+            kelvin: 4000
+    - name: "film"
+      look:
+        highlights: -10
+        temperature: -10
+        tint: 4
+        vibrance: 6
+        grain: 21
+        mixer:
+          red:
+            hue: 4
+          orange:
+            saturation: -4
+          yellow:
+            hue: -10
+          green:
+            hue: 14
+            saturation: -7
+          aqua:
+            saturation: 7
+        grading:
+          shadows:
+            hue: 220
+            strength: 15
+          highlights:
+            hue: 35
+            strength: 8
+        curves:
+          rgb:
+            - [0, 0.020999999999999998]
+            - [0.2, 0.186]
+            - [0.5, 0.514]
+            - [0.8, 0.8280000000000001]
+            - [1, 0.986]
+    - name: "grey"
+      from: null
+      look:
+        contrast: 22
+        highlights: -30
+        saturation: -100
+        clarity: 12
+        grain: 44
+        mixer:
+          red:
+            brightness: 14
+          orange:
+            brightness: 3
+          yellow:
+            brightness: 4
+          green:
+            brightness: -12
+          aqua:
+            brightness: -24
+          blue:
+            brightness: -34
+        curves:
+          rgb:
+            - [0, 0.015]
+            - [0.12, 0.06999999999999999]
+            - [0.3, 0.24]
+            - [0.6, 0.6599999999999999]
+            - [0.85, 0.9199999999999999]
+            - [1, 0.985]
+    - name: "both"
+      from: "film"
+      blend:
+        with: "grey"
+        amount: 60
+        mask:
+          radial:
+            at: [30%, 60%]
+            size: [50%, 50%]
+            turn: 0
+            feather: 80
+    - name: "end"
+      blend:
+        with: null
+        amount: 25
+  output:
+    file: "phone-all.png"
+    format: png
+    colours: p3
+    bits: 16
+    keep: nothing
+    sha256: "e944ee6ecb05fb3f8e4b557d29d7d5a4b3a99e086e18610d55d74657369ffa9d"
+    pixels: "bd878f97f297e1b55b9fa1c081767848639dbde2a7d83665f303719126115816"

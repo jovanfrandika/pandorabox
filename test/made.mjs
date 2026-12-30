@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { file } from './kit.js';
 
@@ -102,6 +102,24 @@ const BRUSHES = `  masks:
       look:
         saturation: -60
 `;
+/** Everything that a job can have, at once. Written beside copies of the files it uses. */
+export const ALL = file(`jobs:
+  lamp:
+    use: [lamp.yaml, lamplight.yaml]
+  film:
+    from: lamp
+    use: [{ file: neon.yaml, values: { strength: 70 } }]
+  grey:
+    use: [grit.yaml]
+  both:
+    from: film
+    blend: { with: grey, amount: 60, mask: lamplight.yaml }
+  end:
+    from: both
+    blend: { with: null, amount: 25 }
+outputs:
+  all: { from: end, format: png, bits: 16 }
+`, 'all', 'Pipeline');
 export const MADE = {
   'busy-p3': { photo: `${app}/phone.jpg`, files: ['BUSY', 'examples/masks/cold-shadows.yaml', 'examples/masks/spotlight.yaml'], out: 'a.jpg' },
   'busy-srgb-16': { photo: `${app}/picture.png`, files: ['BUSY'], out: 'a.png', more: ['--bits', '16'] },
@@ -118,23 +136,27 @@ export const MADE = {
   raw: { photo: `${app}/raw.dng`, files: ['BUSY', 'examples/masks/spotlight.yaml'], out: 'a.png', more: ['--bits', '16'] },
   // An edit from before `develop: 2`, as the app wrote them. Its picture never changes.
   'raw-before': { photo: `${app}/raw.dng`, files: ['BUSY', 'examples/masks/spotlight.yaml'], out: 'a.png', more: ['--bits', '16'], before: true },
+  all: { photo: `${app}/phone.jpg`, pipeline: 'ALL', output: 'all' },
+  'raw-all': { photo: `${app}/raw.dng`, pipeline: 'ALL', output: 'all' },
   'raw-old-process': { photo: `${app}/raw.dng`, files: ['examples/clean-raw.yaml'], out: 'a.png', more: ['--process', '1'] },
   'old-process': { photo: `${app}/picture.png`, files: ['examples/night-street.yaml', 'examples/masks/darken-sky.yaml'], out: 'a.jpg', more: ['--quality', '80'] },
 };
 
 if (process.argv.includes('--write')) {
-  const own = mkdtempSync(join(tmpdir(), 'pandorabox-')), made = { BUSY: join(own, 'busy.yaml'), GEOMETRY: join(own, 'geometry.yaml'), LENS: join(own, 'lens.yaml'), LAMP: join(own, 'lamp.yaml') };
+  const own = mkdtempSync(join(tmpdir(), 'pandorabox-')), made = { BUSY: join(own, 'busy.yaml'), GEOMETRY: join(own, 'geometry.yaml'), LENS: join(own, 'lens.yaml'), LAMP: join(own, 'lamp.yaml'), ALL: join(own, 'all.yaml') };
   writeFileSync(made.BUSY, BUSY);
   writeFileSync(made.GEOMETRY, GEOMETRY);
   writeFileSync(made.LENS, LENS);
   writeFileSync(made.LAMP, LAMP);
+  writeFileSync(made.ALL, ALL);
+  for (const f of ['film/neon', 'film/grit', 'masks/lamplight']) copyFileSync(join(root, `examples/${f}.yaml`), join(own, `${basename(f)}.yaml`));
   for (const [name, { photo, files, out = '', more = [], spots = '', brushes = '', before, pipeline, output }] of Object.entries(MADE)) {
     const to = join(root, `test/made/${name}.yaml`), picture = join(own, out);
     rmSync(to, { force: true });
     if (pipeline) {
-      const r = spawnSync(bin, ['run', pipeline, photo, '-o', own, '--photo', 'iso=6400', '--manifests'], { cwd: root, encoding: 'utf8' });
+      const r = spawnSync(bin, ['run', made[pipeline] ?? pipeline, photo, '-o', own, '--photo', 'iso=6400', '--manifests'], { cwd: root, encoding: 'utf8' });
       if (r.status) throw new Error(`${name}: ${r.stderr}`);
-      copyFileSync(join(own, `phone-${output}.yaml`), to);
+      copyFileSync(join(own, `${basename(photo).replace(/\.\w+$/, '')}-${output}.yaml`), to);
       continue;
     }
     const r = spawnSync(bin, ['apply', photo, ...files.map((f) => made[f] ?? f), '-o', picture, ...more, '--manifest', to], { cwd: root, encoding: 'utf8' });
