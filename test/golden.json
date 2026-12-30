@@ -431,6 +431,62 @@
    }
   }
  },
+ "masks/lamplight.yaml": {
+  "unknown": {
+   "process": 2,
+   "kelvin": 4000,
+   "shape": {
+    "type": "radial",
+    "at": [
+     30,
+     60
+    ],
+    "size": [
+     50,
+     50
+    ],
+    "turn": 0,
+    "feather": 80,
+    "invert": false
+   }
+  },
+  "day": {
+   "process": 2,
+   "kelvin": 4000,
+   "shape": {
+    "type": "radial",
+    "at": [
+     30,
+     60
+    ],
+    "size": [
+     50,
+     50
+    ],
+    "turn": 0,
+    "feather": 80,
+    "invert": false
+   }
+  },
+  "night": {
+   "process": 2,
+   "kelvin": 4000,
+   "shape": {
+    "type": "radial",
+    "at": [
+     30,
+     60
+    ],
+    "size": [
+     50,
+     50
+    ],
+    "turn": 0,
+    "feather": 80,
+    "invert": false
+   }
+  }
+ },
  "masks/spotlight.yaml": {
   "unknown": {
    "exposure": -35,

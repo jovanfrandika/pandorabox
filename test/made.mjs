@@ -50,6 +50,12 @@ longSide: 200
 const LENS = file(`lens: { distortion: 35, darkCorners: 40, purpleFringes: 60, greenFringes: 50 }
 crop: { from: [5%, 0%] }
 `, 'lens', 'Geometry');
+const LAMP = file(`process: 2
+look:
+  kelvin: 4300
+  tint: 6
+  contrast: 10
+`, 'lamp');
 // Spots are only in a manifest: these are written in one, and the picture is made from that.
 const SPOTS = `  heal:
     - at: [30%, 40%]
@@ -104,6 +110,8 @@ export const MADE = {
   healed: { photo: `${app}/phone.jpg`, files: ['BUSY', 'LENS'], out: 'a.jpg', spots: SPOTS },
   painted: { photo: `${app}/phone.jpg`, files: ['BUSY', 'GEOMETRY'], out: 'a.jpg', brushes: BRUSHES },
   pipeline: { photo: `${app}/phone.jpg`, pipeline: 'examples/two-versions.yaml', output: 'print' },
+  kelvin: { photo: `${app}/phone.jpg`, files: ['LAMP', 'examples/masks/lamplight.yaml'], out: 'a.png', more: ['--bits', '16'] },
+  'raw-kelvin': { photo: `${app}/raw.dng`, files: ['LAMP'], out: 'a.png', more: ['--bits', '16'] },
   raw: { photo: `${app}/raw.dng`, files: ['BUSY', 'examples/masks/spotlight.yaml'], out: 'a.png', more: ['--bits', '16'] },
   // An edit from before `develop: 2`, as the app wrote them. Its picture never changes.
   'raw-before': { photo: `${app}/raw.dng`, files: ['BUSY', 'examples/masks/spotlight.yaml'], out: 'a.png', more: ['--bits', '16'], before: true },
@@ -112,10 +120,11 @@ export const MADE = {
 };
 
 if (process.argv.includes('--write')) {
-  const own = mkdtempSync(join(tmpdir(), 'pandorabox-')), made = { BUSY: join(own, 'busy.yaml'), GEOMETRY: join(own, 'geometry.yaml'), LENS: join(own, 'lens.yaml') };
+  const own = mkdtempSync(join(tmpdir(), 'pandorabox-')), made = { BUSY: join(own, 'busy.yaml'), GEOMETRY: join(own, 'geometry.yaml'), LENS: join(own, 'lens.yaml'), LAMP: join(own, 'lamp.yaml') };
   writeFileSync(made.BUSY, BUSY);
   writeFileSync(made.GEOMETRY, GEOMETRY);
   writeFileSync(made.LENS, LENS);
+  writeFileSync(made.LAMP, LAMP);
   for (const [name, { photo, files, out = '', more = [], spots = '', brushes = '', before, pipeline, output }] of Object.entries(MADE)) {
     const to = join(root, `test/made/${name}.yaml`), picture = join(own, out);
     rmSync(to, { force: true });

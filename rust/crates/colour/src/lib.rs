@@ -9,6 +9,9 @@ pub fn exp2(x: f32) -> f32 {
 pub fn log2(x: f32) -> f32 {
     libm::log2f(x)
 }
+pub fn log2_exact(x: f64) -> f64 {
+    libm::log2(x)
+}
 pub fn exp(x: f32) -> f32 {
     libm::expf(x)
 }
@@ -141,6 +144,42 @@ const LAB: D3 = [
     [0.025_904_037_1, 0.782_771_766_2, -0.808_675_766_0],
 ];
 
+/// Three colours close to those of the eye, from XYZ (Bradford, as in ICC profiles). White
+/// balance in Kelvin happens in them. In those of CAT16 blue counts against brightness, and
+/// the many stops of blue for a lamp would turn strong blues black.
+const BRADFORD: D3 = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]];
+
+/// The colour (x, y) of light of this many Kelvin: daylight (CIE) from 5000 on, a glowing
+/// body, like a lamp or a candle, up to 4000 (Krystek 1985), and in between some of both.
+pub fn light_of(kelvin: f64) -> [f64; 2] {
+    let k = kelvin;
+    let (u, v) = (
+        (0.860_117_757 + 1.541_182_54e-4 * k + 1.286_412_12e-7 * k * k) / (1.0 + 8.424_202_35e-4 * k + 7.081_451_63e-7 * k * k),
+        (0.317_398_726 + 4.228_062_45e-5 * k + 4.204_816_91e-8 * k * k) / (1.0 - 2.897_418_16e-5 * k + 1.614_560_53e-7 * k * k),
+    );
+    let d = 2.0 * u - 8.0 * v + 4.0;
+    let body = [3.0 * u / d, 2.0 * v / d];
+    let k = kelvin.max(4000.0);
+    let x = if k <= 7000.0 {
+        0.244_063 + 99.11 / k + 2.9678e6 / (k * k) - 4.607e9 / (k * k * k)
+    } else {
+        0.237_04 + 247.48 / k + 1.9018e6 / (k * k) - 2.0064e9 / (k * k * k)
+    };
+    let day = [x, -3.0 * x * x + 2.87 * x - 0.275];
+    let share = ((250.0 - 1e6 / kelvin) / 50.0).clamp(0.0, 1.0);
+    [0, 1].map(|i| body[i] + (day[i] - body[i]) * share)
+}
+/// What makes light of this many Kelvin as white as that of 6500: stops for each of the
+/// three colours of `lamp`.
+pub fn balance(kelvin: f64) -> V3 {
+    let eye = |k| {
+        let [x, y] = light_of(k);
+        BRADFORD.map(|r| (r[0] * x + r[1] * y + r[2] * (1.0 - x - y)) / y)
+    };
+    let (from, to) = (eye(kelvin), eye(6500.0));
+    [0, 1, 2].map(|i| log2_exact(to[i] / from[i]) as f32)
+}
+
 /// The tables that go from one kind of colour to another.
 pub struct Tables {
     pub lms: M3,
@@ -152,6 +191,9 @@ pub struct Tables {
     /// White balance happens in the eye's own three colours (CAT16).
     pub cones: M3,
     pub cones_back: M3,
+    /// That in Kelvin in others (Bradford), see balance().
+    pub lamp: M3,
+    pub lamp_back: M3,
 }
 impl Tables {
     pub fn new(out: Space) -> Tables {
@@ -161,6 +203,7 @@ impl Tables {
             [-0.002079, 0.048952, 0.953127],
         ];
         let xyz = Space::Wide.xyz();
+        let lamp = rows_to_one(mul(&BRADFORD, &xyz));
         let (lms, cones) = (rows_to_one(mul(&LMS, &xyz)), rows_to_one(mul(&CAT16, &xyz)));
         Tables {
             lms: small(&lms),
@@ -170,6 +213,8 @@ impl Tables {
             out: small(&mul(&inverse(&out.xyz()), &xyz)),
             cones: small(&cones),
             cones_back: small(&inverse(&cones)),
+            lamp: small(&lamp),
+            lamp_back: small(&inverse(&lamp)),
         }
     }
     pub fn lab(&self, c: V3) -> V3 {
@@ -246,6 +291,27 @@ mod tests {
         for i in 0..=65535u32 {
             let v = i as f32 / 65535.0;
             assert_eq!((encode(decode(v)) * 65535.0 + 0.5) as u32, i);
+        }
+    }
+
+    #[test]
+    fn kelvin_are_those_of_the_books() {
+        // Tungsten (illuminant A), and daylight D50, D55, D65 and D75.
+        for (k, x, y) in [
+            (2856.0, 0.4476, 0.4074),
+            (5003.0, 0.3457, 0.3585),
+            (5503.0, 0.3324, 0.3474),
+            (6504.0, 0.3127, 0.3290),
+            (7504.0, 0.2990, 0.3149),
+        ] {
+            let c = light_of(k);
+            assert!((c[0] - x).abs() < 4e-4 && (c[1] - y).abs() < 4e-4, "{k}: {c:?}");
+        }
+        assert_eq!(balance(6500.0), [0.0; 3]);
+        // Without jumps, and always further.
+        for k in 2000..12000 {
+            let (a, b) = (balance(f64::from(k)), balance(f64::from(k + 1)));
+            assert!(b[2] < a[2] && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.004 && b.abs() < 3.1), "{k}");
         }
     }
 

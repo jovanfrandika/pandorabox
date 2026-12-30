@@ -1,6 +1,6 @@
 // Random and damaged files, for fuzz.mjs. SEED=n repeats a run.
 import { readFileSync, readdirSync } from 'node:fs';
-import { PHOTO, SETTINGS } from './engine.js';
+import { MORE_SETTINGS, PHOTO, SETTINGS } from './engine.js';
 import { file as whole } from './kit.js';
 
 export function random(SEED = Number(process.env.SEED ?? Date.now()) >>> 0) {
@@ -41,7 +41,7 @@ function formula(tools, type, d = 0) {
 }
 /** A whole file with formulas like that. */
 export function built(tools) {
-  const { r, int } = tools, lines = SETTINGS.filter((s) => s.path.length === 1 && r() < 0.3).map((s) => `  ${s.path[0]}: = ${formula(tools, 'number')}`).filter((l) => l.length < 480);
-  return whole(`values:\n  a: ${int(100)}\n  b: ${r() < 0.5}\nlook:\n${lines.join('\n')}\n`);
+  const { r, int } = tools, more = r() < 0.5, lines = [...SETTINGS, ...(more ? MORE_SETTINGS : [])].filter((s) => s.path.length === 1 && r() < 0.3).map((s) => `  ${s.path[0]}: = ${formula(tools, 'number')}`).filter((l) => l.length < 480);
+  return whole(`values:\n  a: ${int(100)}\n  b: ${r() < 0.5}\n${more ? 'process: 2\n' : ''}look:\n${lines.join('\n')}\n`);
 }
 export const photo = ({ r, pick }) => pick([undefined, {}, Object.fromEntries(Object.entries(PHOTO).map(([k, t]) => [k, r() < 0.3 ? pick([null, NaN, Infinity, 'x', {}, -1]) : t === 'number' ? r() * 10000 : t === 'text' ? pick(['FE 35mm', '', 'é'.repeat(50)]) : r() < 0.5]))]);

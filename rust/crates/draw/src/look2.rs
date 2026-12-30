@@ -2,7 +2,7 @@
 //! but the vignette: that one is about the whole photo.
 use crate::brush::{Painted, MOST};
 use crate::look::{curve, num, points, read_shape, slider, Shape, COLOURS, ZONES};
-use pandora_colour::{between, decode, times, Space, Tables};
+use pandora_colour::{balance, between, decode, times, Space, Tables, V3};
 use serde_json::Value;
 
 macro_rules! settings {
@@ -15,6 +15,8 @@ macro_rules! settings {
             pub mix: [[f32; 3]; 8],
             /// Grading: colour (Oklab a and b) and brightness for each zone.
             pub zones: [[f32; 3]; 4],
+            /// White balance in Kelvin, as stops for the three colours of `lamp`.
+            pub light: V3,
         }
         impl Settings {
             fn sliders(v: &Value) -> Settings {
@@ -28,11 +30,15 @@ macro_rules! settings {
                 for (a, b) in self.zones.as_flattened_mut().iter_mut().zip(o.zones.as_flattened()) {
                     *a += b * k;
                 }
+                for (a, b) in self.light.iter_mut().zip(o.light) {
+                    *a += b * k;
+                }
             }
             /// Several masks together cannot go further than one slider can.
             pub fn limit(&mut self) {
                 $(self.$name = self.$name.clamp($min, 1.0);)*
                 self.mix.as_flattened_mut().iter_mut().for_each(|v| *v = v.clamp(-1.0, 1.0));
+                self.light = self.light.map(|v| v.clamp(-4.0, 4.0));
             }
         }
     };
@@ -64,6 +70,7 @@ impl Settings {
         Settings {
             mix: COLOURS.map(|c| ["hue", "sat", "lum"].map(|k| slider(v, &format!("{k}{c}")))),
             zones,
+            light: v["kelvin"].as_f64().map_or([0.0; 3], |k| balance(k.clamp(2000.0, 12000.0))),
             ..Settings::sliders(v)
         }
     }

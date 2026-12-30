@@ -1,6 +1,7 @@
 //! Every setting of a Pandora file. `path` is how it is written in YAML, `key`
 //! is its name in a finished look, which is flat.
 use crate::preset::Type;
+use serde_json::{Map, Value as Json};
 use std::sync::LazyLock;
 
 #[derive(Debug)]
@@ -9,7 +10,32 @@ pub struct Setting {
     pub key: String,
     pub min: f64,
     pub max: f64,
+    /// What it is when it does nothing.
+    pub rest: f64,
+    /// The first process that has it.
+    pub process: u8,
 }
+impl Setting {
+    /// Its number in a finished look. One that is not there does nothing.
+    pub fn of(&self, look: &Map<String, Json>) -> f64 {
+        look.get(&self.key).and_then(Json::as_f64).unwrap_or(self.rest)
+    }
+    /// Only in a look when a file sets it: looks from before it are as they were.
+    pub fn is_new(&self) -> bool {
+        self.process > 1
+    }
+}
+const PLAIN: Setting = Setting {
+    path: vec![],
+    key: String::new(),
+    min: -100.0,
+    max: 100.0,
+    rest: 0.0,
+    process: 1,
+};
+/// White balance: the colour of the light that has to become white, and its limits. The
+/// white of a finished photo is that of daylight, 6500 K, so with that nothing changes.
+pub const KELVIN: (f64, f64, f64) = (2000.0, 6500.0, 12000.0);
 
 const BASIC: [(&str, f64); 21] = [
     ("exposure", -100.0),
@@ -58,7 +84,7 @@ static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
             path: vec![k],
             key: (*k).into(),
             min: *min,
-            max: 100.0,
+            ..PLAIN
         })
         .collect();
     for (c, name) in COLOURS {
@@ -66,8 +92,7 @@ static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
             out.push(Setting {
                 path: vec!["mixer", c, part],
                 key: format!("{short}{name}"),
-                min: -100.0,
-                max: 100.0,
+                ..PLAIN
             });
         }
     }
@@ -82,14 +107,22 @@ static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
                 key: format!("grade{name}{short}"),
                 min,
                 max,
+                ..PLAIN
             });
         }
     }
     out.push(Setting {
         path: vec!["grading", "balance"],
         key: "gradeBalance".into(),
-        min: -100.0,
-        max: 100.0,
+        ..PLAIN
+    });
+    out.push(Setting {
+        path: vec!["kelvin"],
+        key: "kelvin".into(),
+        min: KELVIN.0,
+        rest: KELVIN.1,
+        max: KELVIN.2,
+        process: 2,
     });
     out
 });
@@ -112,8 +145,7 @@ static MASK_SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
     .map(|k| Setting {
         path: vec![k],
         key: k.into(),
-        min: -100.0,
-        max: 100.0,
+        ..PLAIN
     })
     .into()
 });
@@ -125,8 +157,12 @@ static MASK_SETTINGS_2: LazyLock<Vec<Setting>> = LazyLock::new(|| {
         path: s.path.clone(),
         key: s.key.clone(),
         // What is added can also be less.
-        min: if s.key.ends_with("Hue") || s.key.ends_with("Sat") { s.min } else { -100.0 },
-        max: s.max,
+        min: if s.key.ends_with("Hue") || s.key.ends_with("Sat") || s.is_new() {
+            s.min
+        } else {
+            -100.0
+        },
+        ..*s
     });
     all.collect()
 });

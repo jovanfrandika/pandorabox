@@ -52,7 +52,7 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
   }
 
   const about = ask({ ask: 'about' });
-  const { apiVersion: API_VERSION, kinds: KINDS, limits: LIMITS, settings: SETTINGS, maskSettings: MASK_SETTINGS, curves: CURVES, photo: PHOTO, shapes: SHAPES, functions: FUNCTIONS, formulaLength: MAX_LENGTH } = about;
+  const { apiVersion: API_VERSION, kinds: KINDS, limits: LIMITS, settings: SETTINGS, moreSettings: MORE_SETTINGS, maskSettings: MASK_SETTINGS, curves: CURVES, photo: PHOTO, shapes: SHAPES, functions: FUNCTIONS, formulaLength: MAX_LENGTH } = about;
 
   const plain = (o) => (o && typeof o === 'object' ? o : null);
   const wrap = (preset, text, file, files) => preset && { ...preset, render: ({ values, photo } = {}) => {
@@ -106,5 +106,5 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
     return { type, maybe, run: ({ values, photo }) => ask({ ...question, facts: { values: Object.fromEntries(values), photo: Object.fromEntries(photo) } }).value };
   }
 
-  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, writeManifest, readManifest, readPipeline, updatePipeline, applyJob, shapeValue, compileFormula };
+  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MORE_SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, writeManifest, readManifest, readPipeline, updatePipeline, applyJob, shapeValue, compileFormula };
 }

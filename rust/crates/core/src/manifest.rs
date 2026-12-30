@@ -405,12 +405,13 @@ impl Manifest {
         })
     }
 
-    /// Whether both make the same picture: a setting that is not there is 0.
+    /// Whether both make the same picture: a setting that is not there does nothing.
     pub fn same_look(&self, o: &Manifest) -> bool {
+        let rest = |k: &str| settings().iter().find(|s| s.key == k).map_or(0.0, |s| s.rest);
         let mean = |l: &Map<String, Json>| -> Map<String, Json> {
             let mut out: Map<_, _> = l
                 .iter()
-                .filter(|(k, v)| *k != "process" && v.as_f64().is_some_and(|v| v != 0.0))
+                .filter(|(k, v)| *k != "process" && v.as_f64().is_some_and(|v| v != rest(k)))
                 .map(|(k, v)| (k.clone(), json!(v.as_f64())))
                 .collect();
             for (_, c) in crate::CURVES {

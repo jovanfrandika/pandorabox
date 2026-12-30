@@ -1,5 +1,5 @@
 //! What process 2 promises, measured on made-up pictures.
-use pandora_colour::{between, decode, encode, keep_light, kept_light, times, Space, Tables, V3};
+use pandora_colour::{balance, between, decode, encode, keep_light, kept_light, times, Space, Tables, V3};
 use pandora_draw::{draw2, Deep, Look2};
 use serde_json::{json, Value};
 
@@ -176,6 +176,59 @@ fn grain_leaves_black_and_white_alone() {
         assert!(v != 0.5 || worst > 0.05);
         assert!(out.iter().all(|c| (c[0] - c[1]).abs() < 0.001), "grey grain on grey");
     }
+}
+
+#[test]
+fn kelvin_make_the_light_of_a_place_white() {
+    // Paper in the light of a lamp of 3000 K, and in that of a blue sky.
+    let t = Tables::new(Space::Srgb);
+    for (kelvin, tint) in [(3000.0, [1.0, 0.0]), (9000.0, [0.0, 1.0])] {
+        let stops = balance(kelvin);
+        let eye = times(&t.lamp, [0.3; 3]);
+        let lit = times(&t.lamp_back, [0, 1, 2].map(|i| eye[i] / stops[i].exp2()));
+        let paper = times(&between(Space::Wide, Space::P3), lit).map(encode);
+        assert!((paper[0] > paper[2]) == (tint[0] > tint[1]), "{kelvin}: {paper:?}");
+        let out = run(8, 8, Space::P3, Space::P3, json!({ "kelvin": kelvin }), |_, _| paper)[9];
+        assert!(out.iter().all(|v| (v - encode(0.3)).abs() < 0.001), "{kelvin}: {out:?}");
+        // Without it, and with 6500, nothing changes: not even the last digit.
+        let plain = run(8, 8, Space::P3, Space::P3, json!({}), |_, _| paper);
+        assert_eq!(plain, run(8, 8, Space::P3, Space::P3, json!({ "kelvin": 6500 }), |_, _| paper));
+    }
+    // The sliders go along the same colours: 120 mired are 100%.
+    let grey = |look| run(8, 8, Space::Srgb, Space::P3, look, |_, _| [0.5; 3])[9];
+    let (a, b) = (grey(json!({ "kelvin": 3652 })), grey(json!({ "temperature": -100 })));
+    assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.03), "{a:?} {b:?}");
+}
+
+#[test]
+fn a_strong_blue_does_not_turn_black() {
+    // Every sRGB blue and its neighbours, with the most blue there is.
+    let px = |x: usize, y: usize| [x as f32 / 40.0, y as f32 / 40.0, 0.4 + x.min(y) as f32 / 60.0];
+    for c in run(32, 32, Space::Srgb, Space::Srgb, json!({ "kelvin": 2000 }), px) {
+        assert!(c[2] > 0.35, "{c:?}");
+    }
+}
+
+#[test]
+fn no_kelvin_break_the_picture() {
+    let mask = |k: Value| json!({ "shape": { "type": "radial", "at": [50, 50], "size": [90, 90], "turn": 0, "feather": 50, "invert": false }, "look": { "kelvin": k } });
+    let px = |x: usize, y: usize| [x as f32 / 31.0, y as f32 / 31.0, 1.0 - x as f32 / 31.0];
+    let whole = |look: Value| run(32, 32, Space::P3, Space::P3, look, px);
+    for k in [json!(-1e300), json!(0), json!(1e-300), json!(1e300), json!("a"), json!(null), json!([1])] {
+        let out = whole(json!({ "kelvin": k, "exposure": 100, "saturation": 100 }));
+        assert!(out.iter().flatten().all(|v| v.is_finite()), "{k}");
+    }
+    // What is outside the range is its end.
+    assert_eq!(whole(json!({ "kelvin": 1 })), whole(json!({ "kelvin": 2000 })));
+    // Many masks go no further than the end, and do not overflow.
+    for k in [2000, 12000] {
+        let many: Vec<Value> = (0..32).map(|_| mask(json!(k))).collect();
+        let out = whole(json!({ "kelvin": k, "masks": many }));
+        assert!(out.iter().any(|c| c[0] > 0.2) && out.iter().any(|c| c[2] > 0.2), "{k}");
+    }
+    // In a mask it comes on top of that of the photo.
+    let one = whole(json!({ "kelvin": 4000, "masks": [mask(json!(6500))] }));
+    assert_eq!(one, whole(json!({ "kelvin": 4000 })));
 }
 
 #[test]

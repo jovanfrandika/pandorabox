@@ -670,6 +670,7 @@ impl Reader<'_> {
             let id = if path.is_empty() { name } else { format!("{path}.{name}") };
             match settings().iter().find(|s| s.path.join(".") == id) {
                 None => self.look(Some(v), scope, preset, &id),
+                Some(s) if s.process > process => self.report(format!("\"{id}\" needs \"process: {}\".", s.process), v.at),
                 Some(s) => {
                     if let Some(a) = self.amount(v, scope, s.min, s.max, &format!("\"{id}\"")) {
                         preset.settings.set(&s.key, a);
@@ -1032,6 +1033,7 @@ impl Preset {
         self.settings
             .0
             .iter()
+            .filter(|(k, _)| self.process > 1 || !settings().iter().any(|s| s.is_new() && s.key == *k))
             .map(|(k, _)| k.clone())
             .chain(self.curves.0.iter().map(|(k, _)| format!("curves.{k}")))
             .chain(self.geometry.0.iter().map(|(k, _)| format!("geometry.{k}")))
@@ -1085,7 +1087,11 @@ impl Preset {
             Kind::Geometry => &[],
         };
         for s in known {
-            let v = self.settings.get(&s.key).map_or(0.0, |a| js::round(number(a, s.min, s.max)));
+            let own = self.settings.get(&s.key);
+            if s.is_new() && (own.is_none() || s.process > self.process) {
+                continue;
+            }
+            let v = own.map_or(s.rest, |a| js::round(number(a, s.min, s.max)));
             look.insert(s.key.clone(), number_json(v));
         }
         let mut curves = Map::new();

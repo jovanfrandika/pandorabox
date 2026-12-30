@@ -1,0 +1,13 @@
+apiVersion: pandora/v1
+kind: Mask
+metadata:
+  name: lamplight
+  description: Takes the orange of a lamp out of one part of the photo.
+spec:
+  process: 2
+  radial:
+    at: [30%, 60%]
+    size: 50%
+    feather: 80
+  look:
+    kelvin: 4000 # 6500 changes nothing

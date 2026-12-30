@@ -167,7 +167,7 @@ pub fn update(text: &str, changes: &Json, file: &str, load: Load, values: &Json,
     let number = |v: &Json| v.as_f64();
     let mut list: Vec<(Vec<&str>, String)> = vec![];
     for s in known {
-        if let Some(v) = number(&changes[&s.key]).filter(|v| Some(*v) != number(&look[&s.key])) {
+        if let Some(v) = number(&changes[&s.key]).filter(|v| *v != s.of(&look)) {
             list.push(([&["spec", "look"], &s.path[..]].concat(), js::number(v)));
         }
     }
@@ -204,9 +204,7 @@ pub fn update(text: &str, changes: &Json, file: &str, load: Load, values: &Json,
     }
     let (.., end) = run(&out)?;
     let end_look = end.look?;
-    let right = known
-        .iter()
-        .all(|s| number(&end_look[&s.key]) == number(&changes[&s.key]).or(number(&look[&s.key])))
+    let right = known.iter().all(|s| s.of(&end_look) == number(&changes[&s.key]).unwrap_or(s.of(&look)))
         && match &end.shape {
             Some(e) => wanted.iter().all(|(k, v)| {
                 if *k == "invert" {
