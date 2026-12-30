@@ -5,6 +5,7 @@ use crate::show;
 use crate::Stop::{self, Mistake, Usage};
 use pandora_colour::Space;
 use pandora_core::manifest::{file_name, Manifest, Output, DEVELOP};
+use pandora_core::pipeline::order;
 use pandora_core::LIMITS;
 use pandora_draw::Deep;
 use pandora_photo::{DeepPicture, Exif, Format, Keep};
@@ -95,21 +96,25 @@ fn make_jobs(name: &str, photo: &[u8], m: &Manifest, colours: Space, s: &Setting
         return finish(photo, &m.full_look(), colours, m.output.long_side as usize, s, p.exif.as_ref());
     };
     // Every picture goes as soon as the last job that needs it has it.
+    let mut inputs = vec![];
     let mut left = vec![0; last + 2];
     let at = |n: Option<usize>| n.map_or(0, |n| n + 1);
     for n in 0..=last {
         let (from, with) = m.inputs(n);
         left[at(from)] += 1;
         with.into_iter().for_each(|w| left[at(w)] += 1);
+        inputs.push(from.into_iter().chain(with.flatten()).collect());
     }
-    let mut pictures = vec![Some(photo)];
+    let mut pictures = vec![None; last + 2];
+    pictures[0] = Some(photo);
     let mut take = |pictures: &mut Vec<Option<Rc<Deep>>>, n: Option<usize>| {
         let n = at(n);
         left[n] -= 1;
         let one = if left[n] == 0 { pictures[n].take() } else { pictures[n].clone() };
         one.ok_or(Mistake("A job has no picture.".into()))
     };
-    for (n, j) in m.jobs.iter().enumerate() {
+    for n in order(&inputs, last) {
+        let j = &m.jobs[n];
         let (from, with) = m.inputs(n);
         let (mut photo, mut look) = (take(&mut pictures, from)?, j.full_look(m.process));
         if let (Some(b), Some(with)) = (&j.blend, with) {
@@ -120,7 +125,7 @@ fn make_jobs(name: &str, photo: &[u8], m: &Manifest, colours: Space, s: &Setting
             return finish(photo, &look, colours, m.output.long_side as usize, s, p.exif.as_ref());
         }
         let next = if j.blend.is_some() { photo } else { finished(photo, &look)? };
-        pictures.push(Some(next));
+        pictures[n + 1] = Some(next);
     }
     Err(Mistake("There is nothing to draw.".into()))
 }

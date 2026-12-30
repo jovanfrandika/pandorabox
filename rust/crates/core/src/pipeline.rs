@@ -178,11 +178,10 @@ impl Pipeline {
             "outputs": self.outputs.iter().map(out).collect::<Json>(),
         })
     }
-    /// This job and all it needs, each after the ones it starts from.
+    /// This job and all it needs, see `order`.
     pub fn chain(&self, job: usize) -> Vec<usize> {
-        let mut out = vec![];
-        before(&self.jobs, job, &mut out);
-        out
+        let inputs: Vec<Vec<usize>> = self.jobs.iter().map(|j| j.inputs().collect()).collect();
+        order(&inputs, job)
     }
     /// Jobs that are in no picture.
     pub fn idle(&self) -> Vec<Problem> {
@@ -199,12 +198,29 @@ impl Job {
         self.from.into_iter().chain(self.blend.as_ref().and_then(|b| b.with))
     }
 }
-/// `job` after all it needs. There is no circle in jobs that were read.
-fn before(jobs: &[Job], job: usize, out: &mut Vec<usize>) {
-    if !out.contains(&job) {
-        jobs[job].inputs().for_each(|j| before(jobs, j, out));
-        out.push(job);
+/// `job` and all it needs, each after the ones it starts from. inputs: those of every job,
+/// without circles. Pictures are large, so few should wait at a time: of two inputs, the one
+/// that needs more pictures itself comes first.
+pub fn order(inputs: &[Vec<usize>], job: usize) -> Vec<usize> {
+    fn needs(inputs: &[Vec<usize>], job: usize, known: &mut [usize]) -> usize {
+        if known[job] == 0 {
+            let mut list: Vec<usize> = inputs[job].iter().map(|j| needs(inputs, *j, known)).collect();
+            list.sort_by(|a, b| b.cmp(a));
+            known[job] = list.iter().enumerate().map(|(waiting, n)| n + waiting).max().unwrap_or(1);
+        }
+        known[job]
     }
+    fn before(inputs: &[Vec<usize>], job: usize, known: &mut [usize], out: &mut Vec<usize>) {
+        if !out.contains(&job) {
+            let mut list = inputs[job].clone();
+            list.sort_by_key(|j| std::cmp::Reverse(needs(inputs, *j, known)));
+            list.into_iter().for_each(|j| before(inputs, j, known, out));
+            out.push(job);
+        }
+    }
+    let mut out = vec![];
+    before(inputs, job, &mut vec![0; inputs.len()], &mut out);
+    out
 }
 
 /// `kind: Pipeline`, also when there are mistakes in the file.

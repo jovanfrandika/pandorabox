@@ -11,13 +11,7 @@ use pandora_draw::{Deep, Frame, Look2};
 use pandora_photo::Exif;
 use serde_json::{json, Value as Json};
 use std::cell::RefCell;
-use std::{
-    collections::{HashMap, HashSet},
-    fs,
-    path::Path,
-    rc::Rc,
-    time::Instant,
-};
+use std::{collections::HashMap, fs, path::Path, rc::Rc, time::Instant};
 
 /// A picture that was not drawn yet: outputs want it in their own colours, and the
 /// jobs on top of it in all there are.
@@ -92,8 +86,8 @@ struct Run<'a> {
     pipeline: &'a Pipeline,
     file: &'a File,
     outputs: Vec<(Out, String)>,
-    /// The jobs that lead to an output.
-    needed: HashSet<usize>,
+    /// The jobs that lead to an output, in the order that keeps few pictures waiting.
+    needed: Vec<usize>,
     waiting: RefCell<HashMap<usize, Half>>,
     exif: Option<Exif>,
     facts: Json,
@@ -118,7 +112,8 @@ impl Run<'_> {
         let (mut same, mut next, mut bases, mut tops, mut i) = (vec![from], vec![], vec![], vec![], 0);
         while i < same.len() {
             let base = same[i];
-            for (n, j) in self.pipeline.jobs.iter().enumerate().filter(|(n, _)| self.needed.contains(n)) {
+            for &n in &self.needed {
+                let j = &self.pipeline.jobs[n];
                 if j.blend.as_ref().is_some_and(|b| b.with == base) {
                     tops.push(n);
                 }
@@ -343,7 +338,12 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
     if let (Some(f), Some(said)) = (facts.as_object_mut(), said.as_object()) {
         f.extend(said.clone());
     }
-    let needed = outputs.iter().flat_map(|(o, _)| p.chain(o.from)).collect();
+    let mut needed: Vec<usize> = vec![];
+    for n in outputs.iter().flat_map(|(o, _)| p.chain(o.from)) {
+        if !needed.contains(&n) {
+            needed.push(n);
+        }
+    }
     let run = Run {
         pipeline: &p,
         file: &file,
