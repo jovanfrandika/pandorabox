@@ -112,6 +112,8 @@ export const MADE = {
   pipeline: { photo: `${app}/phone.jpg`, pipeline: 'examples/two-versions.yaml', output: 'print' },
   kelvin: { photo: `${app}/phone.jpg`, files: ['LAMP', 'examples/masks/lamplight.yaml'], out: 'a.png', more: ['--bits', '16'] },
   'raw-kelvin': { photo: `${app}/raw.dng`, files: ['LAMP'], out: 'a.png', more: ['--bits', '16'] },
+  neon: { photo: `${app}/phone.jpg`, files: ['examples/film/neon.yaml'], out: 'a.png', more: ['--bits', '16'] },
+  grit: { photo: `${app}/picture.png`, files: ['examples/film/grit.yaml'], out: 'a.jpg' },
   raw: { photo: `${app}/raw.dng`, files: ['BUSY', 'examples/masks/spotlight.yaml'], out: 'a.png', more: ['--bits', '16'] },
   // An edit from before `develop: 2`, as the app wrote them. Its picture never changes.
   'raw-before': { photo: `${app}/raw.dng`, files: ['BUSY', 'examples/masks/spotlight.yaml'], out: 'a.png', more: ['--bits', '16'], before: true },

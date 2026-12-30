@@ -1,0 +1,45 @@
+apiVersion: pandora/v1
+kind: Preset
+metadata:
+  name: neon
+  description: Blue shadows and glowing lights, for the city after dark.
+spec:
+  process: 2
+
+  values:
+    strength:
+      default: 100
+      label: Strength
+
+  look:
+    highlights: = values.strength * -0.15
+    temperature: = values.strength * -0.14
+    tint: = values.strength * 0.06
+    vibrance: = values.strength * 0.08
+    grain: = values.strength * 0.3
+    mixer:
+      red:
+        hue: = values.strength * 0.06
+      orange:
+        saturation: = values.strength * -0.06
+      yellow:
+        hue: = values.strength * -0.14
+      green:
+        hue: = values.strength * 0.2
+        saturation: = values.strength * -0.1
+      aqua:
+        saturation: = values.strength * 0.1
+    grading:
+      shadows:
+        hue: 220
+        strength: = values.strength * 0.22
+      highlights:
+        hue: 35
+        strength: = values.strength * 0.11
+    curves:
+      rgb:
+        - [0, = values.strength * 0.0003]
+        - [0.2, = 0.2 - values.strength * 0.0002]
+        - [0.5, = 0.5 + values.strength * 0.0002]
+        - [0.8, = 0.8 + values.strength * 0.0004]
+        - [1, = 1 - values.strength * 0.0002]

@@ -38,7 +38,7 @@ makes it smaller. `kind: Pipeline` puts files in jobs, one on top of another, an
 several pictures of one photo.
 
 - [Pandora file reference](docs/reference.md)
-- [Examples](examples)
+- [Examples](examples), with eight [film looks](examples/film)
 
 ## Try it
 

@@ -1,0 +1,55 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: phone
+spec:
+  engine: "0.16.0"
+  process: 2
+  photo:
+    file: "phone.jpg"
+    sha256: "a364de0ba31f776d01bd4e801a2b530691aa93db806b24e0299d1aa457645f13"
+    width: 160
+    height: 240
+  files: # where the look came from
+    - file: "neon.yaml"
+      sha256: "b81e55995b966527a6c6a709b26c077d013a242f7220163558001b56c7c3f24f"
+  look:
+    highlights: -15
+    temperature: -14
+    tint: 6
+    vibrance: 8
+    grain: 30
+    mixer:
+      red:
+        hue: 6
+      orange:
+        saturation: -6
+      yellow:
+        hue: -14
+      green:
+        hue: 20
+        saturation: -10
+      aqua:
+        saturation: 10
+    grading:
+      shadows:
+        hue: 220
+        strength: 22
+      highlights:
+        hue: 35
+        strength: 11
+    curves:
+      rgb:
+        - [0, 0.03]
+        - [0.2, 0.18000000000000002]
+        - [0.5, 0.52]
+        - [0.8, 0.8400000000000001]
+        - [1, 0.98]
+  output:
+    file: "a.png"
+    format: png
+    colours: p3
+    bits: 16
+    keep: nothing
+    sha256: "8652a23ab928caebb71f810411289a749e8dcf44cde10a5f4aa5d9f7d7756326"
+    pixels: "2ae2c3bfc9d617b7091ad40801d7aa10ba0803cb47273fb7fd85e01a07f21443"

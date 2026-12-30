@@ -1,0 +1,42 @@
+apiVersion: pandora/v1
+kind: Preset
+metadata:
+  name: old-print
+  description: Faded and a little brown, like a print from an old album.
+spec:
+  process: 2
+
+  values:
+    strength:
+      default: 100
+      label: Strength
+
+  look:
+    contrast: = values.strength * -0.08
+    saturation: = values.strength * -0.24
+    grain: = values.strength * 0.26
+    mixer:
+      green:
+        hue: = values.strength * -0.16
+        saturation: = values.strength * -0.16
+      blue:
+        hue: = values.strength * -0.16
+        saturation: = values.strength * -0.24
+    grading:
+      shadows:
+        hue: 25
+        strength: = values.strength * 0.16
+      highlights:
+        hue: 42
+        strength: = values.strength * 0.13
+    curves:
+      rgb:
+        - [0, = values.strength * 0.0011]
+        - [0.25, = 0.25 + values.strength * 0.0004]
+        - [0.5, = 0.5 + values.strength * 0.0002]
+        - [0.8, = 0.8 - values.strength * 0.0001]
+        - [1, = 1 - values.strength * 0.00075]
+      blue:
+        - [0, = values.strength * 0.0003]
+        - [0.5, = 0.5 - values.strength * 0.0002]
+        - [1, = 1 - values.strength * 0.00045]
