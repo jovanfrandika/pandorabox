@@ -99,6 +99,7 @@ pub fn apply(list: &[Input], photo: &Json) -> Applied {
 
     let mut look: Map<String, Json> = settings()
         .iter()
+        .filter(|s| !s.is_new())
         .map(|s| (s.key.clone(), json!(0)))
         .chain([("curves".into(), Json::Null)])
         .collect();

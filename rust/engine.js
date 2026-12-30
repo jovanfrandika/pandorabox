@@ -52,7 +52,7 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
   }
 
   const about = ask({ ask: 'about' });
-  const { apiVersion: API_VERSION, kinds: KINDS, limits: LIMITS, settings: SETTINGS, maskSettings: MASK_SETTINGS, curves: CURVES, photo: PHOTO, shapes: SHAPES, functions: FUNCTIONS, formulaLength: MAX_LENGTH } = about;
+  const { apiVersion: API_VERSION, kinds: KINDS, limits: LIMITS, settings: SETTINGS, moreSettings: MORE_SETTINGS, maskSettings: MASK_SETTINGS, curves: CURVES, photo: PHOTO, shapes: SHAPES, functions: FUNCTIONS, formulaLength: MAX_LENGTH } = about;
 
   const plain = (o) => (o && typeof o === 'object' ? o : null);
   const wrap = (preset, text, file, files) => preset && { ...preset, render: ({ values, photo } = {}) => {
@@ -93,10 +93,10 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
   /**
    * One job on the picture it starts from: { runs, look, masks, errors }, as from `apply`.
    * photo: the facts of the photo, with the width and height of that picture. runs: false
-   * when the job is off for it.
+   * when the job is off for it. Of a blend: only its mask, if it has one.
    */
   const applyJob = (text, job, { file = 'pipeline.yaml', photo, load } = {}) => { const { runs = false, look, masks = null, errors } = safely(() => withFiles({ ask: 'applyJob', text: String(text), job, file, photo: plain(photo) }, load)[0], (e) => ({ look: null, errors: [e] })); return { runs, look, masks, errors }; };
-  /** The same text with one job changed, or null. changes: { from, off, use, values }, or one of { add: { from, file } }, { remove: true }, { output: name }, { removeOutput: name }. */
+  /** The same text with one job changed, or null. changes: { from, off, use, values }, for a blend { with, amount, mask }, or one of { add: { from, file } }, { add: { from, with, amount } }, { remove: true }, { output: name }, { removeOutput: name }. */
   const updatePipeline = (text, job, changes, { file = 'pipeline.yaml', load } = {}) => safely(() => withFiles({ ask: 'updatePipeline', text: String(text), job, changes, file }, load)[0].text, () => null);
 
   function compileFormula(text, scope) {
@@ -106,5 +106,5 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
     return { type, maybe, run: ({ values, photo }) => ask({ ...question, facts: { values: Object.fromEntries(values), photo: Object.fromEntries(photo) } }).value };
   }
 
-  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, writeManifest, readManifest, readPipeline, updatePipeline, applyJob, shapeValue, compileFormula };
+  return { ask, API_VERSION, KINDS, LIMITS, SETTINGS, MORE_SETTINGS, MASK_SETTINGS, CURVES, PHOTO, SHAPES, FUNCTIONS, MAX_LENGTH, compile, apply, update, rename, toName, resolvePath, write, writeMask, writeManifest, readManifest, readPipeline, updatePipeline, applyJob, shapeValue, compileFormula };
 }

@@ -1,13 +1,14 @@
 // Damaged and random files for a while. Nothing may throw, hang, reach outside
 // the ranges, or disagree with itself. SEED=n repeats a run, TIME=seconds.
 import assert from 'node:assert/strict';
-import { CURVES, FUNCTIONS, LIMITS, SETTINGS, SHAPES, apply, compile, readPipeline, update, write, writeMask } from './engine.js';
+import { CURVES, FUNCTIONS, LIMITS, MORE_SETTINGS, SETTINGS, SHAPES, apply, compile, readPipeline, update, write, writeMask } from './engine.js';
 import { built, damaged, files, load, photo, pipelines, random, texts } from './random.mjs';
 
 const { r, int, pick, SEED } = random(), END = Date.now() + (Number(process.env.TIME) || 30) * 1000, tools = { r, int, pick };
 
 function inRange(look) {
   for (const { key, min, max } of SETTINGS) assert.ok(Number.isInteger(look[key]) && look[key] >= min && look[key] <= max && !Object.is(look[key], -0), `${key} = ${look[key]}`);
+  for (const { key, min, max } of MORE_SETTINGS) assert.ok(!(key in look) || (look.process === 2 && Number.isInteger(look[key]) && look[key] >= min && look[key] <= max), `${key} = ${look[key]}`);
   for (const c of look.curves ? Object.values(CURVES) : []) assert.ok(look.curves[c].length >= 2 && look.curves[c].flat().every((v) => v >= 0 && v <= 1));
 }
 
@@ -31,7 +32,8 @@ try {
       if (pipeline) {
         const { jobs, outputs } = pipeline, before = (n) => jobs.find((j) => j.name === n);
         assert.ok(jobs.length && jobs.length <= LIMITS.jobs && outputs.every((o) => before(o.from)));
-        for (let j of jobs) for (let n = 0; j; j = before(j.from)) assert.ok(n++ <= jobs.length, 'a circle');
+        const ends = (j, open = []) => { assert.ok(!open.includes(j), 'a circle'); for (const n of [j.from, j.blend?.with ?? null]) if (n !== null) { assert.ok(before(n), 'no such job'); ends(before(n), [...open, j]); } };
+        for (const j of jobs) { ends(j); assert.ok(j.blend ? !j.use.length && j.blend.amount >= 0 && j.blend.amount <= 100 && j.blend.with !== j.from : j.use.length, 'use or blend'); }
         piped++;
       }
       slowest = Math.max(slowest, performance.now() - start);
@@ -79,8 +81,9 @@ try {
       const again = compile(write({ name: preset.name, look: out.look }));
       assert.deepEqual(again.errors, []);
       for (const s of SETTINGS) assert.equal(again.preset.render().look[s.key], out.look[s.key], `written ${s.key}`);
-      const s = pick(SETTINGS), v = s.min + int(s.max - s.min + 1), next = update(text, { [s.key]: v }, { file, load, photo: facts });
-      if (next !== null) assert.equal(compile(next, { file, load }).preset.render({ photo: facts }).look[s.key], v);
+      for (const s of MORE_SETTINGS) assert.equal(again.preset.render().look[s.key] ?? s.rest, out.look[s.key] ?? s.rest, `written ${s.key}`);
+      const s = pick(out.look.process === 2 ? [...SETTINGS, ...MORE_SETTINGS] : SETTINGS), v = s.min + int(s.max - s.min + 1), next = update(text, { [s.key]: v }, { file, load, photo: facts });
+      if (next !== null) assert.equal(compile(next, { file, load }).preset.render({ photo: facts }).look[s.key] ?? s.rest, v);
     }
     slowest = Math.max(slowest, performance.now() - start);
     runs++;

@@ -1,0 +1,38 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: phone
+spec:
+  engine: "0.17.0"
+  process: 2
+  photo:
+    file: "phone.jpg"
+    sha256: "a364de0ba31f776d01bd4e801a2b530691aa93db806b24e0299d1aa457645f13"
+    width: 160
+    height: 240
+  files: # where the look came from
+    - file: "lamp.yaml"
+      sha256: "f5607c82540110cc7f32d340431a0780674c02a37dca8ffe2f9f2764f9f0e2a0"
+    - file: "lamplight.yaml"
+      sha256: "b9365de3544da8a621a5a4d80ff98be759840a34328c9d1529510b80da73ada6"
+  look:
+    contrast: 10
+    tint: 6
+    kelvin: 4300
+  masks:
+    - name: "lamplight"
+      radial:
+        at: [30%, 60%]
+        size: [50%, 50%]
+        turn: 0
+        feather: 80
+      look:
+        kelvin: 4000
+  output:
+    file: "a.png"
+    format: png
+    colours: p3
+    bits: 16
+    keep: nothing
+    sha256: "3513dfcc1674dfcd836e14f758a9396862aa6c29ea2a9c66753081735bf0f1ab"
+    pixels: "d0c953454e60aa047d4bcadbc1f6f0135e0ad293ba2dcc973602e1bc91472d13"

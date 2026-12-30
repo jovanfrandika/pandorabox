@@ -167,7 +167,7 @@ pub fn update(text: &str, changes: &Json, file: &str, load: Load, values: &Json,
     let number = |v: &Json| v.as_f64();
     let mut list: Vec<(Vec<&str>, String)> = vec![];
     for s in known {
-        if let Some(v) = number(&changes[&s.key]).filter(|v| Some(*v) != number(&look[&s.key])) {
+        if let Some(v) = number(&changes[&s.key]).filter(|v| *v != s.of(&look)) {
             list.push(([&["spec", "look"], &s.path[..]].concat(), js::number(v)));
         }
     }
@@ -204,9 +204,7 @@ pub fn update(text: &str, changes: &Json, file: &str, load: Load, values: &Json,
     }
     let (.., end) = run(&out)?;
     let end_look = end.look?;
-    let right = known
-        .iter()
-        .all(|s| number(&end_look[&s.key]) == number(&changes[&s.key]).or(number(&look[&s.key])))
+    let right = known.iter().all(|s| s.of(&end_look) == number(&changes[&s.key]).unwrap_or(s.of(&look)))
         && match &end.shape {
             Some(e) => wanted.iter().all(|(k, v)| {
                 if *k == "invert" {
@@ -235,8 +233,10 @@ fn scalar(v: &Json) -> Option<String> {
 
 /// A pipeline with one job changed, or None when the text or the change has mistakes.
 /// changes: { from: another job or null for the photo, off: yes or no, use: the number
-/// of a file, values: { name: value } for that file }.
-/// Or one of: { add: { from, file } } for a new job with this name, { remove: true },
+/// of a file, values: { name: value } for that file }, and for a blend { with: another
+/// job or null, amount: 0 to 100, mask: a file or null }.
+/// Or one of: { add: { from, file } } or { add: { from, with, amount } } for a new job
+/// with this name, { remove: true },
 /// { output: name } for a new picture of this job, { removeOutput: name }.
 pub fn update_pipeline(text: &str, job: &str, changes: &Json, file: &str, load: Load) -> Option<String> {
     let read = |t: &str| Pipeline::read(t, file, load).ok();
@@ -258,6 +258,29 @@ pub fn update_pipeline(text: &str, job: &str, changes: &Json, file: &str, load: 
     if let Some(off) = changes.get("off").filter(|o| **o != want["jobs"][at]["off"]) {
         out = put(&out, &["spec", "jobs", job, "off"], &off.as_bool()?.to_string())?;
         want["jobs"][at]["off"] = off.clone();
+    }
+    for key in ["with", "amount", "mask"] {
+        let Some(v) = changes.get(key) else { continue };
+        let blend = want["jobs"][at].get_mut("blend")?;
+        let (path, now) = (
+            ["spec", "jobs", job, "blend", key],
+            if key == "mask" { &blend[key]["file"] } else { &blend[key] },
+        );
+        if v == now {
+            continue;
+        }
+        if key == "mask" && v.is_null() {
+            // One of the two has to stay.
+            let amount = blend["amount"].to_string();
+            out = cut(&put(&out, &["spec", "jobs", job, "blend", "amount"], &amount)?, &path)?;
+        } else {
+            out = put(&out, &path, &if v.is_null() { "null".into() } else { scalar(v)? })?;
+        }
+        blend[key] = if key == "mask" && !v.is_null() {
+            json!({ "file": v, "values": {} })
+        } else {
+            v.clone()
+        };
     }
     if let Some(values) = changes["values"].as_object() {
         let n = usize::try_from(changes["use"].as_u64()?).ok()?;
@@ -310,7 +333,7 @@ fn structure(text: &str, job: &str, changes: &Json, start: &Pipeline, want: &mut
     })
 }
 fn add_job(text: &str, job: &str, add: &Json, want: &mut Json) -> Option<String> {
-    let (from, path) = (&add["from"], add["file"].as_str()?);
+    let from = &add["from"];
     let jobs = want["jobs"].as_array_mut()?;
     if to_name(job) != job || jobs.iter().any(|j| j["name"] == job) {
         return None;
@@ -320,8 +343,18 @@ fn add_job(text: &str, job: &str, add: &Json, want: &mut Json) -> Option<String>
     } else {
         format!("from: {}, ", scalar(from)?)
     };
-    jobs.push(json!({ "name": job, "from": from, "off": false, "when": false, "use": [{ "file": path, "values": {} }], "at": null }));
-    put(text, &["spec", "jobs", job], &format!("{{ {first}use: [{}] }}", scalar(&add["file"])?))
+    let mut new = json!({ "name": job, "from": from, "off": false, "when": false, "use": [], "at": null });
+    let what = if let Some(with) = add.get("with") {
+        let amount = add["amount"].as_u64()?;
+        new["blend"] = json!({ "with": with, "amount": amount, "mask": null });
+        let with = if with.is_null() { "null".into() } else { scalar(with)? };
+        format!("blend: {{ with: {with}, amount: {amount} }}")
+    } else {
+        new["use"] = json!([{ "file": add["file"].as_str()?, "values": {} }]);
+        format!("use: [{}]", scalar(&add["file"])?)
+    };
+    jobs.push(new);
+    put(text, &["spec", "jobs", job], &format!("{{ {first}{what} }}"))
 }
 /// What followed the job follows the one before it. An output of the photo itself cannot be.
 fn remove_job(text: &str, job: &str, start: &Pipeline, want: &mut Json) -> Option<String> {
@@ -333,6 +366,10 @@ fn remove_job(text: &str, job: &str, start: &Pipeline, want: &mut Json) -> Optio
     for j in jobs.iter_mut().filter(|j| j["from"] == job) {
         out = put(&out, &["spec", "jobs", j["name"].as_str()?, "from"], &to)?;
         j["from"] = before.clone();
+    }
+    for j in jobs.iter_mut().filter(|j| j["blend"]["with"] == job) {
+        out = put(&out, &["spec", "jobs", j["name"].as_str()?, "blend", "with"], &to)?;
+        j["blend"]["with"] = before.clone();
     }
     if start.said {
         let outputs = want["outputs"].as_array_mut()?;

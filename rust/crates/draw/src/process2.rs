@@ -372,6 +372,10 @@ impl Draw<'_> {
             let m = smoothstep(0.25, 1.35, (q[0] * q[0] + q[1] * q[1]).sqrt());
             ev -= look.vignette * m * if look.vignette > 0.0 { 3.0 } else { 2.0 };
         }
+        if a.light != [0.0; 3] {
+            let eye = times(&self.t.lamp, c);
+            c = times(&self.t.lamp_back, [0, 1, 2].map(|i| eye[i] * exp2(a.light[i])));
+        }
         if a.temperature != 0.0 || a.tint != 0.0 {
             let eye = times(&self.t.cones, c);
             c = times(&self.t.cones_back, [0, 1, 2].map(|i| eye[i] * exp2(a.temperature * WARM[i] + a.tint * PINK[i])));

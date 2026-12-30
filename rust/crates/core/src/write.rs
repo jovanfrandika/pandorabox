@@ -51,9 +51,10 @@ pub(crate) fn body(known: &[Setting], look: &Map<String, Json>, depth: usize, sh
     let mut body = String::new();
     let mut open: Vec<&str> = vec![];
     for s in known {
-        let Some(v) = look.get(&s.key).and_then(Json::as_f64).filter(|v| *v != 0.0) else {
+        let v = s.of(look);
+        if v == s.rest {
             continue;
-        };
+        }
         let (groups, last) = s.path.split_at(s.path.len() - 1);
         let same = groups.iter().zip(&open).take_while(|(a, b)| a == b).count();
         for (i, g) in groups.iter().enumerate().skip(same) {

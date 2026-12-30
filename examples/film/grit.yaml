@@ -1,0 +1,40 @@
+apiVersion: pandora/v1
+kind: Preset
+metadata:
+  name: grit
+  description: Hard black and white with dark skies and strong grain.
+spec:
+  process: 2
+
+  values:
+    strength:
+      default: 100
+      label: Strength
+
+  look:
+    contrast: = values.strength * 0.22
+    highlights: = values.strength * -0.3
+    saturation: = values.strength * -1
+    clarity: = values.strength * 0.12
+    grain: = values.strength * 0.44
+    mixer:
+      red:
+        brightness: = values.strength * 0.14
+      orange:
+        brightness: = values.strength * 0.03
+      yellow:
+        brightness: = values.strength * 0.04
+      green:
+        brightness: = values.strength * -0.12
+      aqua:
+        brightness: = values.strength * -0.24
+      blue:
+        brightness: = values.strength * -0.34
+    curves:
+      rgb:
+        - [0, = values.strength * 0.00015]
+        - [0.12, = 0.12 - values.strength * 0.0005]
+        - [0.3, = 0.3 - values.strength * 0.0006]
+        - [0.6, = 0.6 + values.strength * 0.0006]
+        - [0.85, = 0.85 + values.strength * 0.0007]
+        - [1, = 1 - values.strength * 0.00015]

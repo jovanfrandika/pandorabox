@@ -1,0 +1,51 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: picture
+spec:
+  engine: "0.17.0"
+  process: 2
+  photo:
+    file: "picture.png"
+    sha256: "6191d0a5b87aac6bb3774d8500764fd3b3cdb4d1bd633e0fa99196bcb9b100af"
+    width: 240
+    height: 160
+  files: # where the look came from
+    - file: "grit.yaml"
+      sha256: "0a14630dde07f88d17e2f59e3efc4775e9f3bc83efcd610e6ae639c8e61b616a"
+  look:
+    contrast: 22
+    highlights: -30
+    saturation: -100
+    clarity: 12
+    grain: 44
+    mixer:
+      red:
+        brightness: 14
+      orange:
+        brightness: 3
+      yellow:
+        brightness: 4
+      green:
+        brightness: -12
+      aqua:
+        brightness: -24
+      blue:
+        brightness: -34
+    curves:
+      rgb:
+        - [0, 0.015]
+        - [0.12, 0.06999999999999999]
+        - [0.3, 0.24]
+        - [0.6, 0.6599999999999999]
+        - [0.85, 0.9199999999999999]
+        - [1, 0.985]
+  output:
+    file: "a.jpg"
+    format: jpeg
+    colours: srgb
+    bits: 8
+    keep: nothing
+    quality: 90
+    sha256: "1e51d7b3f8265258fc1a80733081438c7b7a22ccc92cb6eb2321e6fbca23121f"
+    pixels: "9a287fb77471404aa32ad0819dfd52e5f4a0ac66781c6f8572d5d6e85345ad0d"

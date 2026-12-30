@@ -1,0 +1,11 @@
+apiVersion: pandora/v1
+kind: Preset
+metadata:
+  name: lighter
+  description: The whole photo lighter, or darker with a number below 0.
+spec:
+  process: 2
+  values:
+    light: { default: 25, min: -100, max: 100, label: Light }
+  look:
+    exposure: = values.light

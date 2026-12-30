@@ -1,0 +1,48 @@
+apiVersion: pandora/v1
+kind: Preset
+metadata:
+  name: sunny
+  description: Warm and full of colour, like prints of a summer holiday.
+spec:
+  process: 2
+
+  values:
+    strength:
+      default: 100
+      label: Strength
+
+  look:
+    temperature: = values.strength * 0.08
+    saturation: = values.strength * 0.02
+    vibrance: = values.strength * 0.08
+    grain: = values.strength * 0.18
+    mixer:
+      orange:
+        saturation: = values.strength * -0.08
+        brightness: = values.strength * 0.04
+      yellow:
+        hue: = values.strength * -0.1
+        saturation: = values.strength * 0.06
+      green:
+        hue: = values.strength * -0.14
+        saturation: = values.strength * -0.06
+      aqua:
+        hue: = values.strength * -0.1
+      blue:
+        hue: = values.strength * -0.12
+        saturation: = values.strength * -0.06
+    grading:
+      highlights:
+        hue: 48
+        strength: = values.strength * 0.08
+    curves:
+      rgb:
+        - [0, = values.strength * 0.0003]
+        - [0.2, = 0.2 - values.strength * 0.0002]
+        - [0.5, = 0.5 + values.strength * 0.0002]
+        - [0.8, = 0.8 + values.strength * 0.00035]
+        - [1, = 1 - values.strength * 0.0002]
+      blue:
+        - [0, = values.strength * 0.0002]
+        - [0.5, = 0.5 - values.strength * 0.0001]
+        - [1, = 1 - values.strength * 0.0002]

@@ -1,0 +1,59 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: bright-and-dark-photo
+spec:
+  engine: "0.17.0"
+  process: 2
+  photo:
+    file: "phone.jpg"
+    sha256: "a364de0ba31f776d01bd4e801a2b530691aa93db806b24e0299d1aa457645f13"
+    width: 160
+    height: 240
+    iso: 6400
+  files: # where the look came from
+    - file: "bright-and-dark.yaml"
+      sha256: "acd119e34513e045bd22cfe0bdce0ff47bdae9bd090b22f18843f410d2a7a528"
+    - file: "lighter.yaml"
+      sha256: "34aae5bd92b8328dd98d513a848e935ee3a77e0b7a2cf43f4d4df560fad715cf"
+    - file: "darken-sky.yaml"
+      sha256: "eac13313b10c9fc57886d3873c59288d8d7cf8d7f09d539eb8ee0ac601ce06f6"
+    - file: "film.yaml"
+      sha256: "64437ce9baa694b6d21c7f04989d869f928861fa541abf2135c147461c425cef"
+  jobs: # each on top of the one before it, or of its "from"
+    - name: "bright"
+      look:
+        exposure: 30
+    - name: "dark"
+      from: null
+      look:
+        exposure: -40
+    - name: "both"
+      from: "bright"
+      blend:
+        with: "dark"
+        amount: 80
+        mask:
+          linear:
+            from: [50%, 0%]
+            to: [50%, 45%]
+    - name: "finish"
+      look:
+        contrast: -8
+        saturation: -12
+        grain: 25
+        curves:
+          rgb:
+            - [0, 0.06]
+            - [0.25, 0.25]
+            - [0.75, 0.78]
+            - [1, 0.97]
+  output:
+    file: "phone-photo.jpg"
+    format: jpeg
+    colours: p3
+    bits: 8
+    keep: nothing
+    quality: 90
+    sha256: "963fe0c1ddd6dfe6a33a18a12833dc8802657fff97ebaa583ad01be012660753"
+    pixels: "3bb43283bf8bf7ebcc651e2af71e4591b4df9f41076f3a381cb4cee3dcbcb902"

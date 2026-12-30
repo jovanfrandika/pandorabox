@@ -1,6 +1,6 @@
 {
   "name": "pandorabox",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "description": "The engine for Pandora files: photo presets in YAML, with values and formulas.",
@@ -34,7 +34,7 @@
     "fuzz": "node test/fuzz.mjs",
     "made": "node test/made.mjs --write",
     "golden": "node test/golden.mjs --write",
-    "check": "rust/target/release/pandorabox check examples/*.yaml examples/base/*.yaml examples/masks/*.yaml",
+    "check": "rust/target/release/pandorabox check examples/*.yaml examples/base/*.yaml examples/film/*.yaml examples/masks/*.yaml",
     "rust:build": "cd rust && cargo build --release -p pandorabox",
     "rust:wasm": "node rust/wasm.mjs"
   }

@@ -1,0 +1,46 @@
+apiVersion: pandora/v1
+kind: Preset
+metadata:
+  name: overcast
+  description: Cool greens in the shadows and quiet colours, for grey days and streets.
+spec:
+  process: 2
+
+  values:
+    strength:
+      default: 100
+      label: Strength
+
+  look:
+    contrast: = values.strength * 0.06
+    temperature: = values.strength * -0.06
+    saturation: = values.strength * -0.14
+    grain: = values.strength * 0.24
+    mixer:
+      red:
+        saturation: = values.strength * 0.08
+      orange:
+        saturation: = values.strength * 0.04
+      yellow:
+        hue: = values.strength * 0.1
+        saturation: = values.strength * -0.16
+      green:
+        hue: = values.strength * 0.16
+        saturation: = values.strength * -0.2
+      blue:
+        hue: = values.strength * -0.14
+        saturation: = values.strength * -0.12
+    grading:
+      shadows:
+        hue: 165
+        strength: = values.strength * 0.16
+      highlights:
+        hue: 60
+        strength: = values.strength * 0.06
+    curves:
+      rgb:
+        - [0, = values.strength * 0.00035]
+        - [0.15, = 0.15 - values.strength * 0.0002]
+        - [0.5, 0.5]
+        - [0.85, = 0.85 + values.strength * 0.0002]
+        - [1, = 1 - values.strength * 0.00035]

@@ -35,10 +35,10 @@ a graphics card. Web pages and Node.js use it as WebAssembly.
 There are two more kinds of file: `kind: Mask` changes a part of the photo, such as
 the sky, and `kind: Geometry` takes out the faults of the lens, turns it, crops it and
 makes it smaller. `kind: Pipeline` puts files in jobs, one on top of another, and makes
-several pictures of one photo.
+several pictures of one photo, or one picture of several.
 
 - [Pandora file reference](docs/reference.md)
-- [Examples](examples)
+- [Examples](examples), with eight [film looks](examples/film)
 
 ## Try it
 
@@ -83,7 +83,8 @@ rust/target/release/pandorabox run examples/two-versions.yaml photo.jpg -o finis
 ```
 
 A [pipeline](docs/reference.md#pipelines) says which files make which picture. `--only` shows
-the picture after one job, to see what it does.
+the picture after one job, to see what it does. A job can also
+[put two pictures in one](docs/reference.md#two-pictures-in-one), as in `examples/bright-and-dark.yaml`.
 
 ### Make the same picture again
 

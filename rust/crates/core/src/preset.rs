@@ -32,6 +32,8 @@ pub struct Limits {
     pub manifest_size: usize,
     /// Of a pipeline, and the pictures it makes.
     pub jobs: usize,
+    /// Jobs of a pipeline that put two pictures together: one has to wait for the other.
+    pub blends: usize,
     pub gap: f64,
     /// More mistakes than this are not looked for.
     pub errors: usize,
@@ -53,6 +55,7 @@ pub const LIMITS: Limits = Limits {
     stroke_points: 2000,
     manifest_size: 8 * 1024 * 1024,
     jobs: 20,
+    blends: 8,
     gap: 0.01,
     errors: 50,
 };
@@ -670,6 +673,7 @@ impl Reader<'_> {
             let id = if path.is_empty() { name } else { format!("{path}.{name}") };
             match settings().iter().find(|s| s.path.join(".") == id) {
                 None => self.look(Some(v), scope, preset, &id),
+                Some(s) if s.process > process => self.report(format!("\"{id}\" needs \"process: {}\".", s.process), v.at),
                 Some(s) => {
                     if let Some(a) = self.amount(v, scope, s.min, s.max, &format!("\"{id}\"")) {
                         preset.settings.set(&s.key, a);
@@ -1032,6 +1036,7 @@ impl Preset {
         self.settings
             .0
             .iter()
+            .filter(|(k, _)| self.process > 1 || !settings().iter().any(|s| s.is_new() && s.key == *k))
             .map(|(k, _)| k.clone())
             .chain(self.curves.0.iter().map(|(k, _)| format!("curves.{k}")))
             .chain(self.geometry.0.iter().map(|(k, _)| format!("geometry.{k}")))
@@ -1085,7 +1090,11 @@ impl Preset {
             Kind::Geometry => &[],
         };
         for s in known {
-            let v = self.settings.get(&s.key).map_or(0.0, |a| js::round(number(a, s.min, s.max)));
+            let own = self.settings.get(&s.key);
+            if s.is_new() && (own.is_none() || s.process > self.process) {
+                continue;
+            }
+            let v = own.map_or(s.rest, |a| js::round(number(a, s.min, s.max)));
             look.insert(s.key.clone(), number_json(v));
         }
         let mut curves = Map::new();

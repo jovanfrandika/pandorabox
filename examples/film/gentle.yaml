@@ -1,0 +1,46 @@
+apiVersion: pandora/v1
+kind: Preset
+metadata:
+  name: gentle
+  description: Soft and light, with calm greens and warm skin. Good for people.
+spec:
+  process: 2
+
+  values:
+    strength:
+      default: 100
+      label: Strength
+
+  look:
+    contrast: = values.strength * -0.06
+    highlights: = values.strength * -0.2
+    saturation: = values.strength * -0.08
+    vibrance: = values.strength * 0.08
+    grain: = values.strength * 0.14
+    mixer:
+      orange:
+        saturation: = values.strength * -0.06
+        brightness: = values.strength * 0.06
+      yellow:
+        hue: = values.strength * -0.08
+        saturation: = values.strength * -0.14
+      green:
+        hue: = values.strength * 0.1
+        saturation: = values.strength * -0.26
+      blue:
+        hue: = values.strength * -0.08
+        saturation: = values.strength * -0.1
+    grading:
+      shadows:
+        hue: 190
+        strength: = values.strength * 0.08
+      highlights:
+        hue: 45
+        strength: = values.strength * 0.08
+    curves:
+      rgb:
+        - [0, = values.strength * 0.00045]
+        - [0.12, = 0.12 + values.strength * 0.00015]
+        - [0.5, = 0.5 + values.strength * 0.0003]
+        - [0.85, = 0.85 + values.strength * 0.00025]
+        - [1, = 1 - values.strength * 0.0003]

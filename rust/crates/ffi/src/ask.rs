@@ -154,11 +154,19 @@ fn ask_formula(q: &Json) -> Json {
 
 /// Names, ranges and limits, for an interface to show.
 fn about() -> Json {
-    let list = |l: &[engine::Setting]| {
-        l.iter()
-            .map(|s| json!({ "path": s.path, "key": s.key, "min": formula::number_json(s.min), "max": formula::number_json(s.max) }))
-            .collect::<Json>()
+    let list = |l: &mut dyn Iterator<Item = &engine::Setting>| {
+        l.map(|s| {
+            let mut out = json!({ "path": s.path, "key": s.key, "min": formula::number_json(s.min), "max": formula::number_json(s.max) });
+            if s.is_new() {
+                out["rest"] = formula::number_json(s.rest);
+                out["process"] = s.process.into();
+            }
+            out
+        })
+        .collect::<Json>()
     };
+    // Those of every look, and those that only a file with process 2 can have.
+    let every = |new: bool| list(&mut engine::settings().iter().filter(|s| s.is_new() == new));
     let part = |p: &engine::ShapePart| {
         let mut m = Map::new();
         m.insert("min".into(), formula::number_json(p.min));
@@ -179,8 +187,8 @@ fn about() -> Json {
     let l = &engine::LIMITS;
     json!({
         "apiVersion": engine::API_VERSION, "kinds": engine::Kind::ALL.map(engine::Kind::name),
-        "limits": { "fileSize": l.file_size, "nesting": l.nesting, "files": l.files, "masks": l.masks, "moreFiles": l.more_files, "moreMasks": l.more_masks, "extends": l.extends, "values": l.values, "options": l.options, "text": l.text, "points": l.points, "spots": l.spots, "strokes": l.strokes, "strokePoints": l.stroke_points, "manifestSize": l.manifest_size, "jobs": l.jobs, "gap": l.gap, "errors": l.errors },
-        "settings": list(engine::settings()), "maskSettings": list(engine::mask_settings(1)), "moreMaskSettings": list(engine::mask_settings(2)),
+        "limits": { "fileSize": l.file_size, "nesting": l.nesting, "files": l.files, "masks": l.masks, "moreFiles": l.more_files, "moreMasks": l.more_masks, "extends": l.extends, "values": l.values, "options": l.options, "text": l.text, "points": l.points, "spots": l.spots, "strokes": l.strokes, "strokePoints": l.stroke_points, "manifestSize": l.manifest_size, "jobs": l.jobs, "blends": l.blends, "gap": l.gap, "errors": l.errors },
+        "settings": every(false), "moreSettings": every(true), "maskSettings": list(&mut engine::mask_settings(1).iter()), "moreMaskSettings": list(&mut engine::mask_settings(2).iter()),
         "curves": engine::CURVES.iter().map(|(k, v)| ((*k).to_string(), json!(v))).collect::<Map<_, _>>(),
         "photo": engine::PHOTO.iter().map(|(k, t)| ((*k).to_string(), json!(t.name()))).collect::<Map<_, _>>(),
         "shapes": engine::SHAPE_NAMES.iter().map(|k| ((*k).to_string(), Json::from(engine::shapes(k).iter().map(part).collect::<Map<_, _>>()))).collect::<Map<_, _>>(),
