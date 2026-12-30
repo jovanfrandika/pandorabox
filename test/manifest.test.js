@@ -51,6 +51,23 @@ test('an edit that cannot be written says why', () => {
   assert.ok(LIMITS.manifestSize > LIMITS.fileSize);
 });
 
+test('how a RAW photo starts: said for new edits, and nothing else will do', () => {
+  const { text: t, errors } = writeManifest(edit({ develop: 2 }));
+  assert.deepEqual(errors, []); assert.match(t, /\n {2}process: 2\n {2}develop: 2\n {2}photo:/);
+  assert.equal(readManifest(t).manifest.develop, 2);
+  // An edit from before says nothing, and still does after it was read and written.
+  const old = writeManifest(edit()).text, { manifest } = readManifest(old);
+  assert.doesNotMatch(old, /develop/); assert.ok(!('develop' in manifest)); assert.equal(writeManifest(manifest).text, old);
+  for (const v of ['1', '0', '3', '-2', '2.5', '"2"', 'yes', '= 2', '[2]', '{ a: 2 }', '', '1e999']) {
+    const r = readManifest(t.replace('develop: 2', `develop: ${v}`));
+    assert.equal(r.manifest, null, v); assert.match(r.errors[0].message, /"develop" is 2|formula/, v); assert.equal(r.errors[0].line, 8, v);
+  }
+  assert.match(readManifest(t.replace('process: 2', 'process: 1')).errors[0].message, /needs "process: 2"/);
+  assert.equal(readManifest(t.replace('develop: 2', 'develop: 2\n  develop: 2')).manifest, null, 'twice');
+  for (const develop of [0, 1, 3, 2.5, '2', true, [2], {}]) assert.match(writeManifest(edit({ develop })).errors[0].message, /not complete/, JSON.stringify(develop));
+  assert.match(writeManifest(edit({ develop: 2, process: 1 })).errors[0].message, /needs "process: 2"/);
+});
+
 test('a photo that somebody painted on for hours', () => {
   const path = Array.from({ length: 1000 }, (_, i) => (i % 97) + i / 1000), hours = edit({ masks: Array.from({ length: 6 }, () => brush(Array.from({ length: 50 }, () => ({ size: 3, soft: 60, erase: false, path })))) });
   const { text: t, errors } = writeManifest(hours);

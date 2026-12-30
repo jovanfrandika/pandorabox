@@ -6,7 +6,7 @@ use pandora_colour::{keep_light, kept_light, power, Space};
 use pandora_raw_facts::{Why, MAX_SENSOR};
 
 /// Whether a file starts like the photos of a camera's sensor do.
-pub(crate) fn is_raw(b: &[u8]) -> bool {
+pub fn is_raw(b: &[u8]) -> bool {
     let starts = |list: &[&[u8]]| list.iter().any(|s| b.starts_with(s));
     starts(&[
         b"II*\0",
@@ -31,8 +31,8 @@ pub(crate) enum Opened {
     Preview(Vec<u8>, u8),
 }
 
-/// space: Wide for process 2, Srgb for process 1.
-pub(crate) fn open(bytes: &[u8], space: Space) -> Result<Opened, String> {
+/// space: Wide for process 2, Srgb for process 1. develop: as in a manifest, for process 2.
+pub(crate) fn open(bytes: &[u8], space: Space, develop: u8) -> Result<Opened, String> {
     let s = match pandora_raw_box::read(bytes, space == Space::Wide) {
         Ok(s) => s,
         Err((why, how)) => return preview(bytes, how, why),
@@ -42,7 +42,8 @@ pub(crate) fn open(bytes: &[u8], space: Space) -> Result<Opened, String> {
     let original = (w, h);
     let (w, h, mut px) = fit(w, h, px);
     check(w, h)?;
-    let gain = store(&mut px, space);
+    let develop = if space == Space::Wide { develop } else { 1 };
+    let gain = store(&mut px, develop);
     Ok(Opened::Picture(DeepPicture {
         w,
         h,
@@ -51,6 +52,7 @@ pub(crate) fn open(bytes: &[u8], space: Space) -> Result<Opened, String> {
         exif,
         original,
         raw: Some(gain),
+        develop,
         note: None,
     }))
 }
@@ -128,15 +130,15 @@ fn video(i: u16) -> u16 {
 
 /// Light -> the numbers the app keeps. Back comes how much brighter the photo starts.
 ///
-/// Process 1 brightens it until 1% of it is white, and what it calls light has the
-/// curve of video in it. LibRaw put that there in the app, every RAW photo was edited with
-/// it, and what process 1 does to RAW was fitted to it: without it no photo looks as it
-/// does in the app.
+/// Process 1, and process 2 as it was before `develop: 2`, brighten it until 1% of it is
+/// white, and what they call light has the curve of video in it. LibRaw put that there in the
+/// app, RAW photos were edited with it, and what was done to them was fitted to it: without it
+/// they do not look as they did.
 ///
-/// Process 2 knows what is light. A photo that is exposed low gets more, but not all of
-/// the difference, as cameras do.
-fn store(px: &mut [[u16; 4]], space: Space) -> f32 {
-    let light = space == Space::Wide;
+/// With `develop: 2` it is light. A photo that is exposed low gets more, but not all of the
+/// difference, as cameras do.
+fn store(px: &mut [[u16; 4]], develop: u8) -> f32 {
+    let light = develop > 1;
     let curve: Vec<f64> = (0..=65535)
         .map(|v| {
             if light {

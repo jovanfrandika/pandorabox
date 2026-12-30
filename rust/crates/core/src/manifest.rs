@@ -15,12 +15,18 @@ use std::fmt::Write;
 /// is made to be shared.
 const FACTS: [&str; 4] = ["iso", "aperture", "shutter", "focalLength"];
 
+/// How new edits of RAW photos start in process 2: from plain light. Before, in 1, the light
+/// had a curve too many. An edit without `develop` is from then, and keeps its look.
+pub const DEVELOP: u8 = 2;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Manifest {
     pub name: String,
     /// The version that made the picture.
     pub engine: String,
     pub process: u8,
+    /// How a RAW photo starts in process 2, see `DEVELOP`. 1 when it does not say.
+    pub develop: u8,
     pub photo: PhotoFile,
     pub files: Vec<LookFile>,
     pub heal: Vec<Spot>,
@@ -262,6 +268,9 @@ impl Manifest {
                 "sha256": t.sha256, "pixels": t.pixels,
             },
         });
+        if self.develop > 1 {
+            out["develop"] = self.develop.into();
+        }
         if !self.jobs.is_empty() {
             let one = |j: &Step| {
                 let mut look = j.full_look(self.process);
@@ -358,6 +367,11 @@ impl Manifest {
             name: crate::to_name(&text(&v["name"])),
             engine: env!("CARGO_PKG_VERSION").into(),
             process: v["process"].as_u64().and_then(|n| u8::try_from(n).ok())?,
+            develop: match &v["develop"] {
+                Json::Null => 1,
+                n if *n == DEVELOP => DEVELOP,
+                _ => return None,
+            },
             photo: PhotoFile {
                 file: file_name(&text(&p["file"])),
                 sha256: text(&p["sha256"]),
@@ -416,7 +430,7 @@ impl Manifest {
         };
         jobs(self) == jobs(o)
             && self.output.long_side == o.output.long_side
-            && self.process == o.process
+            && (self.process, self.develop) == (o.process, o.develop)
             && self.heal == o.heal
             && self.geometry == o.geometry
             && mean(&self.look) == mean(&o.look)
@@ -426,6 +440,9 @@ impl Manifest {
     pub fn write(&self) -> String {
         let mut o = head("Edit", &self.name, "");
         let _ = writeln!(o, "  engine: {}\n  process: {}", quoted(&self.engine), self.process);
+        if self.develop > 1 {
+            let _ = writeln!(o, "  develop: {}", self.develop);
+        }
         let p = &self.photo;
         let _ = writeln!(
             o,
@@ -689,7 +706,9 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     let name = r.text(get(&meta, "name"), "The name", 200);
     let spec = r.entries(
         get(&top, "spec"),
-        Some(&["engine", "process", "photo", "files", "heal", "geometry", "look", "masks", "jobs", "output"]),
+        Some(&[
+            "engine", "process", "develop", "photo", "files", "heal", "geometry", "look", "masks", "jobs", "output",
+        ]),
         "The spec of a manifest",
     );
     let mut process = 0;
@@ -699,6 +718,17 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     }
     if process == 0 {
         return None;
+    }
+    let mut develop = 1;
+    if let Some(n) = get(&spec, "develop") {
+        if n.number() == Some(f64::from(DEVELOP)) && process > 1 {
+            develop = DEVELOP;
+        } else {
+            r.report(
+                "\"develop\" is 2 and needs \"process: 2\", or it is left out. A higher one needs a newer Pandorabox.",
+                n.at,
+            );
+        }
     }
     let p = r.entries(
         get(&spec, "photo"),
@@ -774,6 +804,7 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
         name,
         engine: r.text(get(&spec, "engine"), "The engine", 40),
         process,
+        develop,
         photo,
         files,
         heal,

@@ -106,6 +106,11 @@ fn develop(v: f32) -> f32 {
     let g = pow(encode(v.clamp(0.0, 1.0)), 1.33);
     decode(g + 0.7 * g * (1.0 - g)) + v.min(0.0)
 }
+/// The same with `develop` 1: for light that has the curve of video on it. Never to change.
+fn develop_before(v: f32) -> f32 {
+    let g = pow(encode(v.clamp(0.0, 1.0)), 1.75);
+    decode(g + 0.35 * g * g * (1.0 - g)) + v.min(0.0)
+}
 /// The brightest colour becomes a and the darkest b. The third stays where it was
 /// between them, so a colour does not turn into another one.
 fn stretch(c: V3, a: f32, b: f32) -> V3 {
@@ -163,7 +168,7 @@ impl Tone<'_> {
         stretch(c, decode(self.at(hi)), decode(self.at(lo)) + lo.min(0.0))
     }
     /// The same for RAW, which is developed on the way.
-    fn colour_raw(&self, c: V3, [to, back]: &[M3; 2]) -> V3 {
+    fn colour_raw(&self, c: V3, [to, back]: &[M3; 2], develop: fn(f32) -> f32) -> V3 {
         let c = stretch(c, self.shoulder(top(c)), self.shoulder(low(c)));
         let c = times(back, times(to, c).map(develop));
         if self.blacks == 0.0 && self.contrast == 0.0 && self.brightness == 0.0 && self.fade == 0.0 && self.curves.is_empty() {
@@ -333,8 +338,9 @@ impl Draw<'_> {
         // Light. A colour can be a little below 0 here, see Tone::colour.
         let gain = a.exposure * 2.0;
         // Stops between the white of a screen and the brightest there is. For RAW that is
-        // where the sensor is full, so nothing it saw is cut off.
-        let head = gain.max(0.0) + self.photo.raw.map_or(0.0, log2);
+        // where the sensor is full, so nothing it saw is cut off. With `develop` 1, a part of it.
+        let room = if self.photo.develop > 1 { 1.0 } else { 0.6 };
+        let head = gain.max(0.0) + self.photo.raw.map_or(0.0, |base| log2(base) * room);
         let mut ev = gain;
         if let Some(s) = &self.around {
             let (fine, wide) = (s.fine.sample(uv[0], uv[1]), s.coarse.sample(uv[0], uv[1]));
@@ -386,7 +392,7 @@ impl Draw<'_> {
         };
         c = match &self.develop {
             None => tone.colour(c),
-            Some(ways) => tone.colour_raw(c, ways),
+            Some(ways) => tone.colour_raw(c, ways, if self.photo.develop > 1 { develop } else { develop_before }),
         };
         // The red, green and blue that people know, sRGB's: in the wide ones, more
         // green would also take red away. What is outside them stays outside.

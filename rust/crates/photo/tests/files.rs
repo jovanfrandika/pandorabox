@@ -285,7 +285,7 @@ fn raw_photos_start_as_in_the_app() {
         on(true, false, true),
     ];
     for (space, colours) in [(Space::Wide, wide), (Space::Srgb, narrow)] {
-        let p = open_raw(&dng, space).unwrap();
+        let p = open_raw(&dng, space, 2).unwrap();
         assert!((p.w, p.h) == (128, 64) && p.space == space && p.note.is_none());
         // The brightest colour is 0.6. With process 1, 1% of the picture is white.
         let start = if space == Space::Wide { 1.68..1.80 } else { 1.26..1.30 };
@@ -301,13 +301,13 @@ fn raw_photos_start_as_in_the_app() {
             }
         }
     }
-    let p = open_deep(&dng).unwrap();
+    let p = open_deep(&dng, 2).unwrap();
     assert_eq!(p.space, Space::Wide);
     let f = p.facts();
     assert!(f["raw"] == true && f["iso"] == 6400.0 && f["shutter"] == 0.004 && f["aperture"] == 1.8 && f["focalLength"] == 85.0);
     assert!(f["camera"] == "Testcam R-1" && f["lens"] == "85mm" && f["width"] == 128 && f["height"] == 64);
     // 8 bits are for other photos.
-    assert!(open(&dng).is_err() && open_deep(PICTURE).unwrap().facts()["raw"] == false);
+    assert!(open(&dng).is_err() && open_deep(PICTURE, 2).unwrap().facts()["raw"] == false);
 }
 
 #[test]
@@ -317,7 +317,7 @@ fn raw_photos_are_turned_upright() {
     for (turned, w, right, bottom) in [(1, 64, false, false), (3, 64, true, true), (6, 48, true, false), (8, 48, false, true)] {
         let mut d = Dng::new(64, 48, bright);
         d.turned = turned;
-        let p = open_deep(&d.write()).unwrap();
+        let p = open_deep(&d.write(), 2).unwrap();
         assert_eq!((p.w, p.h), (w, 112 - w), "{turned}");
         let at = |x: usize, y: usize| p.rgba[y * p.w + x][1] > 40_000;
         for (r, b) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -331,12 +331,18 @@ fn raw_photos_are_turned_upright() {
 
 #[test]
 fn a_dark_raw_photo_starts_brighter() {
-    let gain = |v: f64, space| open_raw(&Dng::new(64, 48, |_, _| [v; 3]).write(), space).unwrap().raw.unwrap();
-    // Eight times is the most.
-    let old = |v| gain(v, Space::Srgb);
-    assert!(old(0.98) < 1.05 && (1.5..3.0).contains(&old(0.3)) && old(0.0) == 8.0);
-    // Process 2 does not make all photos as bright. Twelve times is the most.
-    let new = |v| gain(v, Space::Wide);
+    let gain = |v: f64, space, develop| {
+        let p = open_raw(&Dng::new(64, 48, |_, _| [v; 3]).write(), space, develop).unwrap();
+        assert_eq!(p.develop, if space == Space::Wide { develop } else { 1 });
+        p.raw.unwrap()
+    };
+    // Eight times is the most, in process 1 and in process 2 as it was.
+    for (space, develop) in [(Space::Srgb, 1), (Space::Srgb, 2), (Space::Wide, 1)] {
+        let old = |v| gain(v, space, develop);
+        assert!(old(0.98) < 1.05 && (1.5..3.0).contains(&old(0.3)) && old(0.0) == 8.0);
+    }
+    // `develop: 2` does not make all photos as bright. Twelve times is the most.
+    let new = |v| gain(v, Space::Wide, 2);
     for v in [0.98, 0.5, 0.25, 0.05] {
         let want = 1.25 * (v as f32).powf(-0.65);
         assert!((new(v) / want - 1.0).abs() < 0.02, "{v}: {}, not {want}", new(v));
@@ -348,23 +354,23 @@ fn a_dark_raw_photo_starts_brighter() {
 fn a_sensor_nobody_can_read_leaves_the_preview() {
     let mut d = Dng::new(64, 48, patches);
     (d.packed, d.preview, d.turned) = (60_000, PHONE, 1);
-    let own = open_deep(PHONE).unwrap();
-    let p = open_deep(&d.write()).unwrap();
+    let own = open_deep(PHONE, 2).unwrap();
+    let p = open_deep(&d.write(), 2).unwrap();
     assert!(p.raw.is_none() && p.note.is_some_and(|n| n.contains("JPEG inside")) && p.facts()["raw"] == false);
     assert!((p.w, p.h) == (own.w, own.h) && p.rgba == own.rgba);
     // The same for process 1.
     assert_eq!(open(&d.write()).unwrap().rgba, open(PHONE).unwrap().rgba);
     // This one says itself how it was held.
     d.turned = 8;
-    assert_eq!(open_deep(&d.write()).unwrap().rgba, own.rgba);
+    assert_eq!(open_deep(&d.write(), 2).unwrap().rgba, own.rgba);
     // One that does not is turned like the photo.
     let plain = open(PHONE).unwrap();
     let plain = save(plain.w, plain.h, plain.rgba, Format::Jpeg, 90, None, Keep::Nothing).unwrap();
     d.preview = Box::leak(plain.into_boxed_slice());
-    let p = open_deep(&d.write()).unwrap();
+    let p = open_deep(&d.write(), 2).unwrap();
     assert!((p.w, p.h) == (own.h, own.w) && p.original == (p.w, p.h));
     d.preview = &[];
-    let no = open_deep(&d.write()).err().unwrap();
+    let no = open_deep(&d.write(), 2).err().unwrap();
     assert!(no.contains("not supported"), "{no}");
 }
 
@@ -373,11 +379,11 @@ fn raw_photos_have_limits() {
     let mut d = Dng::new(64, 48, patches);
     for (w, h) in [(60_000, 60_000), (u32::MAX, u32::MAX), (200_000, 1), (0, 48)] {
         (d.w, d.h) = (w, h);
-        assert!(open_deep(&d.write()).is_err(), "{w} x {h}");
+        assert!(open_deep(&d.write(), 2).is_err(), "{w} x {h}");
     }
     // A short one is damaged, not half a photo.
     let all = Dng::new(64, 48, patches).write();
-    assert!(open_deep(&all[..all.len() - 500]).is_err());
+    assert!(open_deep(&all[..all.len() - 500], 2).is_err());
 }
 
 #[test]
@@ -415,7 +421,7 @@ fn damaged_files_never_crash_it() {
                     x.write(true, 1, 1);
                 }
             } else if file == &raw[..] {
-                match open_deep(&b) {
+                match open_deep(&b, 2) {
                     Ok(p) => assert_eq!(p.rgba.len(), p.w * p.h, "run {i}"),
                     Err(e) => assert!(!e.is_empty()),
                 }

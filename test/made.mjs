@@ -105,6 +105,8 @@ export const MADE = {
   painted: { photo: `${app}/phone.jpg`, files: ['BUSY', 'GEOMETRY'], out: 'a.jpg', brushes: BRUSHES },
   pipeline: { photo: `${app}/phone.jpg`, pipeline: 'examples/two-versions.yaml', output: 'print' },
   raw: { photo: `${app}/raw.dng`, files: ['BUSY', 'examples/masks/spotlight.yaml'], out: 'a.png', more: ['--bits', '16'] },
+  // An edit from before `develop: 2`, as the app wrote them. Its picture never changes.
+  'raw-before': { photo: `${app}/raw.dng`, files: ['BUSY', 'examples/masks/spotlight.yaml'], out: 'a.png', more: ['--bits', '16'], before: true },
   'raw-old-process': { photo: `${app}/raw.dng`, files: ['examples/clean-raw.yaml'], out: 'a.png', more: ['--process', '1'] },
   'old-process': { photo: `${app}/picture.png`, files: ['examples/night-street.yaml', 'examples/masks/darken-sky.yaml'], out: 'a.jpg', more: ['--quality', '80'] },
 };
@@ -114,7 +116,7 @@ if (process.argv.includes('--write')) {
   writeFileSync(made.BUSY, BUSY);
   writeFileSync(made.GEOMETRY, GEOMETRY);
   writeFileSync(made.LENS, LENS);
-  for (const [name, { photo, files, out = '', more = [], spots = '', brushes = '', pipeline, output }] of Object.entries(MADE)) {
+  for (const [name, { photo, files, out = '', more = [], spots = '', brushes = '', before, pipeline, output }] of Object.entries(MADE)) {
     const to = join(root, `test/made/${name}.yaml`), picture = join(own, out);
     rmSync(to, { force: true });
     if (pipeline) {
@@ -125,9 +127,9 @@ if (process.argv.includes('--write')) {
     }
     const r = spawnSync(bin, ['apply', photo, ...files.map((f) => made[f] ?? f), '-o', picture, ...more, '--manifest', to], { cwd: root, encoding: 'utf8' });
     if (r.status) throw new Error(`${name}: ${r.stderr}`);
-    if (spots || brushes) {
+    if (spots || brushes || before) {
       const first = join(own, 'first.yaml'), text = readFileSync(to, 'utf8'), at = text.indexOf('\n  output:');
-      writeFileSync(first, text.slice(0, at + 1).replace('  geometry:\n', `${spots}  geometry:\n`) + brushes + text.slice(at + 1).replace(/ {4}(sha256|pixels): .*\n/g, ''));
+      writeFileSync(first, text.slice(0, at + 1).replace('  geometry:\n', `${spots}  geometry:\n`).replace(before ? '  develop: 2\n' : '', '') + brushes + text.slice(at + 1).replace(/ {4}(sha256|pixels): .*\n/g, ''));
       rmSync(to);
       const again = spawnSync(bin, ['reproduce', first, photo, '-o', picture, '--manifest', to], { cwd: root, encoding: 'utf8' });
       if (again.status) throw new Error(`${name}: ${again.stderr}`);

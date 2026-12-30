@@ -203,11 +203,16 @@ fn a_curve_of_one_colour_leaves_the_others_alone() {
 
 /// The same light as a RAW photo keeps it: with a curve of its own, and `gain` times darker.
 fn raw(gain: f32, look: Value, px: &[V3]) -> Vec<V3> {
+    raw_as(2, gain, look, px)
+}
+/// develop: 1 as before 0.16, when it was kept with gamma 2.2.
+fn raw_as(develop: u8, gain: f32, look: Value, px: &[V3]) -> Vec<V3> {
+    let keep = |v: f64| if develop > 1 { keep_light(v) } else { v.powf(1.0 / 2.2) };
     let own = px.iter().map(|c| {
-        let [r, g, b] = c.map(|v| (keep_light(f64::from(v / gain)) * 65535.0 + 0.5) as u16);
+        let [r, g, b] = c.map(|v| (keep(f64::from(v / gain)) * 65535.0 + 0.5) as u16);
         [r, g, b, 65535]
     });
-    let photo = Deep::new(px.len(), 1, Space::Wide, own.collect()).developed(Some(gain));
+    let photo = Deep::new(px.len(), 1, Space::Wide, own.collect()).developed(Some(gain), develop);
     let out = draw2(&photo, &Look2::read(&look, px.len(), 1).unwrap(), Space::Srgb);
     out.iter().map(|p| [0, 1, 2].map(|c| f32::from(p[c]) / 65535.0)).collect()
 }
@@ -231,6 +236,17 @@ fn raw_photos_are_developed() {
     let more = raw(1.0, json!({ "contrast": 50 }), &greys);
     let usual = raw(1.0, json!({}), &greys);
     assert!(more[2][0] < usual[2][0] && more[4][0] > usual[4][0], "{more:?} {usual:?}");
+}
+
+/// RAW photos that were edited before `develop: 2` keep the curve they were edited with.
+#[test]
+fn raw_photos_from_before_are_developed_as_before() {
+    let greys: Vec<V3> = [0.0, 0.01, 0.05, 0.18, 0.5, 1.0].map(|v| [v; 3]).into();
+    for (own, out) in greys.iter().zip(raw_as(1, 1.0, json!({}), &greys)) {
+        let g = encode(own[0]).powf(1.75);
+        let want = g + 0.35 * g * g * (1.0 - g);
+        assert!(out.iter().all(|v| (v - want).abs() < 0.002), "{own:?}: {out:?}, not {want}");
+    }
 }
 
 /// The numbers are from src/raw/light.js in the app.

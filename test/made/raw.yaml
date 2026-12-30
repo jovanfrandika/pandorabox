@@ -5,6 +5,7 @@ metadata:
 spec:
   engine: "0.16.0"
   process: 2
+  develop: 2
   photo:
     file: "raw.dng"
     sha256: "65fb96831453691170641c2f71e3ab5ca36ee2f099696f363a23311d2fe64966"

@@ -3,7 +3,7 @@ use crate::files::{self, safe};
 use crate::Stop::{self, Mistake, Usage};
 use crate::{run::draw, show};
 use pandora_colour::Space;
-use pandora_core::manifest::{file_name, Manifest, Output};
+use pandora_core::manifest::{file_name, Manifest, Output, DEVELOP};
 use pandora_core::LIMITS;
 use pandora_draw::Deep;
 use pandora_photo::{DeepPicture, Exif, Format, Keep};
@@ -92,13 +92,23 @@ pub fn tell(name: &str, p: &DeepPicture) {
 
 /// A manifest of jobs on a photo.
 fn make_jobs(name: &str, photo: &[u8], m: &Manifest, colours: Space, s: &Settings) -> Result<Made, Stop> {
-    let mut p = pandora_photo::open_deep(photo).map_err(|e| Mistake(format!("{name}: {e}")))?;
+    let mut p = pandora_photo::open_deep(photo, m.develop).map_err(|e| Mistake(format!("{name}: {e}")))?;
     let (w, h) = (p.w, p.h);
     tell(name, &p);
     let mut px = std::mem::take(&mut p.rgba);
     pandora_draw::heal(&mut px, w, h, &m.full_look()["heal"]);
-    let photo = Deep::new(w, h, p.space, px).developed(p.raw);
+    let photo = Deep::new(w, h, p.space, px).developed(p.raw, p.develop);
     steps(photo, (w, h), &m.looks(), colours, m.output.long_side as usize, s, p.exif.as_ref())
+}
+
+/// What goes in the manifest of something new: loose files and pipelines do not say how a RAW
+/// photo starts, so they get the newest way. It matters to nothing else, so there it stays out.
+pub fn develop_of(photo: &[u8], process: u8) -> u8 {
+    if process > 1 && pandora_photo::is_raw(photo) {
+        DEVELOP
+    } else {
+        1
+    }
 }
 
 /// The text of a manifest. What is written down has to be what was drawn.
@@ -110,10 +120,11 @@ pub fn summary(m: &Manifest) -> Result<String, Stop> {
     }
 }
 
-/// look: with its process and masks. It can depend on the facts of the photo.
-pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, Stop>, s: &Settings) -> Result<(Made, Json), Stop> {
+/// develop: as in a manifest. look: with its process and masks. It can depend on the facts
+/// of the photo.
+pub fn make(name: &str, photo: &[u8], develop: u8, look: impl FnOnce(&Json) -> Result<Json, Stop>, s: &Settings) -> Result<(Made, Json), Stop> {
     let wrong = |e: String| Mistake(format!("{name}: {e}"));
-    let mut p = pandora_photo::open_deep(photo).map_err(wrong)?;
+    let mut p = pandora_photo::open_deep(photo, develop).map_err(wrong)?;
     let (w, h) = (p.w, p.h);
     let size = p.original;
     tell(name, &p);
@@ -122,7 +133,7 @@ pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, S
         let colours = s.colours.unwrap_or(if p.space == Space::Srgb { Space::Srgb } else { Space::P3 });
         let mut px = std::mem::take(&mut p.rgba);
         pandora_draw::heal(&mut px, w, h, &look["heal"]);
-        let photo = Deep::new(w, h, p.space, px).developed(p.raw);
+        let photo = Deep::new(w, h, p.space, px).developed(p.raw, p.develop);
         let mut made = steps(photo, (w, h), std::slice::from_ref(&look), colours, 0, s, p.exif.as_ref())?;
         made.from = size;
         return Ok((made, look));
@@ -134,7 +145,7 @@ pub fn make(name: &str, photo: &[u8], look: impl FnOnce(&Json) -> Result<Json, S
         p.rgba = vec![]; // room for the next one
         let read = pandora_draw::Look::read(&look, w, h).map_err(Mistake)?;
         let px = if raw.is_some() {
-            let p = pandora_photo::open_raw(photo, Space::Srgb).map_err(wrong)?;
+            let p = pandora_photo::open_raw(photo, Space::Srgb, 1).map_err(wrong)?;
             pandora_draw::draw(&pandora_draw::Photo::developed(w, h, p.rgba.into_flattened(), p.raw), &read)
         } else {
             pandora_draw::draw(&pandora_draw::Photo::new(w, h, pandora_photo::open(photo).map_err(wrong)?.rgba), &read)
@@ -268,7 +279,7 @@ pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&s
         keep,
     };
     let made = if m.jobs.is_empty() && o.long_side == 0 {
-        make(photo, &bytes, |_| Ok(m.full_look()), &s)?.0
+        make(photo, &bytes, m.develop, |_| Ok(m.full_look()), &s)?.0
     } else {
         make_jobs(photo, &bytes, &m, colours, &s)?
     };

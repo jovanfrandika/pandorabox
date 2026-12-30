@@ -27,8 +27,10 @@ pub struct DeepPicture {
     pub exif: Option<Exif>,
     /// The size of the photo itself. The largest RAW photos are made smaller.
     pub original: (usize, usize),
-    /// For RAW, how much brighter it starts. Its pixels have another curve: gamma 2.2.
+    /// For RAW, how much brighter it starts. Its pixels have another curve, which `develop` says.
     pub raw: Option<f32>,
+    /// 2 when RAW is kept as plain light, else 1. As in a manifest.
+    pub develop: u8,
     /// What someone should know about how it was opened.
     pub note: Option<&'static str>,
 }
@@ -54,7 +56,7 @@ pub(crate) fn check(w: usize, h: usize) -> Result<(), String> {
 /// For process 1. RAW has too little left in 8 bits: `open_raw` is for that.
 pub fn open(bytes: &[u8]) -> Result<Picture, String> {
     if raw::is_raw(bytes) {
-        return match raw::open(bytes, Space::Srgb)? {
+        return match raw::open(bytes, Space::Srgb, 1)? {
             Opened::Picture(_) => Err("A RAW photo does not fit in 8 bits.".into()),
             Opened::Preview(jpeg, how) => {
                 let p = open(&jpeg)?;
@@ -89,10 +91,10 @@ pub fn open(bytes: &[u8]) -> Result<Picture, String> {
     })
 }
 
-/// For process 2.
-pub fn open_deep(bytes: &[u8]) -> Result<DeepPicture, String> {
+/// For process 2. develop: how a RAW photo starts, 1 or 2, as in a manifest.
+pub fn open_deep(bytes: &[u8], develop: u8) -> Result<DeepPicture, String> {
     if raw::is_raw(bytes) {
-        return open_raw(bytes, Space::Wide);
+        return open_raw(bytes, Space::Wide, develop);
     }
     let (w, h, mut px, icc, exif) = decode(bytes, true)?;
     let space = icc.map_or(Space::Srgb, |icc| keep_colours(&mut px, &icc));
@@ -106,18 +108,20 @@ pub fn open_deep(bytes: &[u8]) -> Result<DeepPicture, String> {
         exif,
         original: (w, h),
         raw: None,
+        develop: 1,
         note: None,
     })
 }
 
-/// A RAW photo, in the colours of `space`: Wide for process 2, Srgb for process 1.
+/// A RAW photo, in the colours of `space`: Wide for process 2, Srgb for process 1, which
+/// has no `develop`.
 /// When a camera packs its sensor in an unknown way, the JPEG it put beside it is
 /// opened, as in the app.
-pub fn open_raw(bytes: &[u8], space: Space) -> Result<DeepPicture, String> {
-    match raw::open(bytes, space)? {
+pub fn open_raw(bytes: &[u8], space: Space, develop: u8) -> Result<DeepPicture, String> {
+    match raw::open(bytes, space, develop)? {
         Opened::Picture(p) => Ok(p),
         Opened::Preview(jpeg, how) => {
-            let mut p = open_deep(&jpeg)?;
+            let mut p = open_deep(&jpeg, develop)?;
             (p.w, p.h, p.rgba) = upright(p.w, p.h, p.rgba, how);
             p.original = (p.w, p.h);
             p.note = Some("This RAW photo could not be read, so the JPEG inside it was opened instead.");

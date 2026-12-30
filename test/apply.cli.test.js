@@ -62,12 +62,31 @@ test('RAW photos: the same commands, and what the camera wrote', () => {
       r = run('reproduce', `${name}-made.yaml`, 'in.dng');
       assert.match(r.stdout, /The same file, to the last byte/, r.stderr);
     }
+    // New edits say that they start from plain light. Without it, it is an edit from before: another picture.
+    const made = readFileSync(join(dir, 'new-made.yaml'), 'utf8'); assert.match(made, /\n {2}develop: 2\n/);
+    assert.doesNotMatch(readFileSync(join(dir, 'old-made.yaml'), 'utf8'), /develop/);
+    writeFileSync(join(dir, 'before.yaml'), made.replace('  develop: 2\n', ''));
+    assert.match(run('reproduce', 'before.yaml', 'in.dng').stderr, /Not the same picture/);
+    writeFileSync(join(dir, 'plan.yaml'), made.replace('  develop: 2\n', '').replace(/ {4}(sha256|pixels): .*\n(?=( {4}pixels: .*\n)?$)/g, ''));
+    assert.equal(run('reproduce', 'plan.yaml', 'in.dng', '-o', 'before.png', '--manifest', 'before-made.yaml', '--store-manifest').status, 0);
+    assert.doesNotMatch(readFileSync(join(dir, 'before-made.yaml'), 'utf8'), /develop/);
+    for (const m of ['before-made.yaml', 'before.png']) assert.equal(run('reproduce', m, 'in.dng').status, 0, m);
+    // Also when it is stored in the photo.
+    assert.equal(run('apply', 'in.dng', 'new.yaml', '-o', 'held.png', '--store-manifest').status, 0);
+    assert.equal(run('reproduce', 'held.png', 'in.dng').status, 0);
+    assert.ok(readFileSync(join(dir, 'held.png')).includes('develop: 2') && !readFileSync(join(dir, 'before.png')).includes('develop'));
+    // It says nothing about other photos.
+    copyFileSync(join(app, 'phone.jpg'), join(dir, 'in.jpg'));
+    writeFileSync(join(dir, 'any.yaml'), file('process: 2\nlook:\n  exposure: 20\n', 'any'));
+    assert.equal(run('apply', 'in.jpg', 'any.yaml', '-o', 'any.jpg', '--manifest', 'any-made.yaml').status, 0);
+    assert.doesNotMatch(readFileSync(join(dir, 'any-made.yaml'), 'utf8'), /develop/);
     // More colours than sRGB has, unless something else is asked for.
     assert.match(readFileSync(join(dir, 'new-made.yaml'), 'utf8'), /colours: p3/);
     writeFileSync(join(dir, 'lift.yaml'), file('process: 2\nlook:\n  exposure: = if(photo.raw ?? false, 20, 0)\n', 'lift'));
     writeFileSync(join(dir, 'pipe.yaml'), file('jobs:\n  one:\n    when: = photo.raw ?? false\n    use: [lift.yaml]\n  two:\n    from: one\n    use: [lift.yaml]\noutputs:\n  a: { from: one, format: png }\n  b: { from: two, bits: 16, format: png }\n', 'pipe', 'Pipeline'));
     const r = run('run', 'pipe.yaml', 'in.dng', '-o', '.', '--manifests');
     assert.equal(r.status, 0, r.stderr);
+    for (const n of ['a', 'b']) assert.match(readFileSync(join(dir, `in-${n}.yaml`), 'utf8'), /\n {2}develop: 2\n/);
     for (const n of ['a', 'b']) assert.match(run('reproduce', `in-${n}.yaml`, 'in.dng').stdout, /The same file, to the last byte/);
     // One job alone is the same as apply.
     assert.deepEqual(run('apply', 'in.dng', 'lift.yaml', '-o', 'c.png').status, 0);

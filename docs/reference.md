@@ -273,11 +273,13 @@ The command opens the RAW files of most cameras: DNG, CR2, CR3, NEF, ARW, RAF, R
 and more. `photo.raw` is true for them.
 
 - They start as they do in the app: with the white balance of the camera, and upright.
-- With `process: 2` a photo that is exposed low starts brighter, but not as bright as one
-  that is exposed well. All that the sensor saw is there: less `highlights` brings out more
-  of what is nearly white.
+- With `process: 2` they start from plain light. A photo that is exposed low starts
+  brighter, but not as bright as one that is exposed well. All that the sensor saw is
+  there: less `highlights` brings out more of what is nearly white.
 - With process 1 every photo starts so bright that 1% of it is white. What is brighter than
   that is kept: less `highlights` or `exposure` brings it back.
+- Edits from before Pandora 0.11 started from light with a curve too many. Their
+  [manifests](#how-a-raw-photo-starts) still do, so they keep their look.
 - With `process: 2` they keep all 16 bits and the wide colours a camera sees.
 - The app reads RAW with another program than the command does. The colours and the light are
   the same, but fine detail and noise differ a little from pixel to pixel.
@@ -457,6 +459,25 @@ pandorabox reproduce new.jpg photo.jpg      # the finished photo, then the origi
 The manifest of a picture from a [pipeline](#pipelines) has `jobs` in place of `geometry`,
 `look` and `masks`: a list, from the photo to the picture, with those three in each job. Jobs that were
 off are not in it.
+
+### How a RAW photo starts
+
+In the manifest of a [RAW photo](#raw-photos) with `process: 2`, `develop: 2` says that it
+starts from plain light:
+
+```
+spec:
+  process: 2
+  develop: 2
+```
+
+- Without it, the manifest is from before Pandora 0.11 and Pandorabox 0.16, when RAW photos
+  started from light with a curve too many. Its picture is made as it was then. Taking the
+  line away or adding it changes the picture.
+- The command writes it for every new picture of a RAW photo with process 2, from `apply` and
+  from `run`. Presets and pipelines are for any photo, so they do not have it.
+- `2` is the only value. It says nothing about photos that are not RAW, or about process 1.
+- Pandorabox before 0.16 refuses a manifest that has it, and does not draw it wrong.
 
 ### Healed spots
 

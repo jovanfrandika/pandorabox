@@ -96,6 +96,9 @@ A [manifest](docs/reference.md#manifests) has everything that went into one pict
 and `reproduce` gives the same file, to the last byte, on any computer. CI checks
 that on Linux, Windows and macOS.
 
+For a RAW photo it also says [how the photo starts](docs/reference.md#how-a-raw-photo-starts), so
+that edits from before a correction in version 0.16 keep their look.
+
 A finished photo can [hold its manifest](docs/reference.md#stored-in-the-photo) itself, also
 one exported from Pandora in the browser:
 
