@@ -1,0 +1,84 @@
+apiVersion: pandora/v1
+kind: Edit
+metadata:
+  name: raw
+spec:
+  engine: "0.16.0"
+  process: 2
+  develop: 2
+  photo:
+    file: "raw.dng"
+    sha256: "65fb96831453691170641c2f71e3ab5ca36ee2f099696f363a23311d2fe64966"
+    width: 128
+    height: 64
+    iso: 6400
+    aperture: 1.8
+    shutter: 0.004
+    focalLength: 85
+  files: # where the look came from
+    - file: "busy.yaml"
+      sha256: "c89c1893cf94c56359ca436d517b0dd93ec172d65ab38ff88f3df28ff2ed0270"
+    - file: "spotlight.yaml"
+      sha256: "76ffa5143bde10497818f7c0bfd0dc0f8a92256dfc4c5e1b33428b1a487e1b73"
+  look:
+    exposure: 35
+    brightness: 5
+    contrast: 25
+    highlights: -60
+    shadows: 45
+    whites: 10
+    blacks: -15
+    temperature: 20
+    tint: -8
+    saturation: 5
+    vibrance: 30
+    texture: 20
+    clarity: 25
+    dehaze: 15
+    vignette: 20
+    grain: 15
+    sharpen: 30
+    noise: 25
+    noiseColour: 25
+    mixer:
+      red:
+        hue: 20
+        saturation: -30
+        brightness: 10
+      blue:
+        hue: -20
+        saturation: 30
+    grading:
+      shadows:
+        hue: 215
+        strength: 25
+      highlights:
+        hue: 40
+        strength: 20
+        brightness: 5
+    curves:
+      rgb:
+        - [0, 0.03]
+        - [0.5, 0.52]
+        - [1, 0.98]
+      blue:
+        - [0, 0.05]
+        - [1, 1]
+  masks:
+    - name: "spotlight"
+      radial:
+        at: [50%, 45%]
+        size: [65%, 65%]
+        turn: 0
+        feather: 80
+      invert: true
+      look:
+        exposure: -35
+  output:
+    file: "a.png"
+    format: png
+    colours: p3
+    bits: 16
+    keep: nothing
+    sha256: "88f365b477b5155fbd4823122316ca204ae1ea7e524cc69d1e33585927f5b836"
+    pixels: "5dd4e49103669b9846071ca7967a26a4bebc2f7058150d5a0e48aaf3d7976cd0"

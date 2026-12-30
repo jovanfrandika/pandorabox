@@ -8,7 +8,7 @@ use crate::look::Shape;
 use crate::look2::{Area, Curves, Look2, Mask2, Settings};
 use crate::maps::lerp;
 use crate::maps2::{around, stops, Around, Deep};
-use pandora_colour::{atan2, bend, between, cos, decode, dot, encode, exp, exp2, pow, sin, smoothstep, times, Space, Tables, LUMA, M3, V3};
+use pandora_colour::{atan2, bend, between, cos, decode, dot, encode, exp, exp2, log2, pow, sin, smoothstep, times, Space, Tables, LUMA, M3, V3};
 use rayon::prelude::*;
 use std::f32::consts::PI;
 
@@ -45,6 +45,8 @@ struct Draw<'a> {
     /// Brightness weights of the photo's own colours, and the way out of them.
     luma: V3,
     from: M3,
+    /// Only for RAW: to the colours it is developed in and back.
+    develop: Option<[M3; 2]>,
     to_srgb: M3,
     from_srgb: M3,
     t: Tables,
@@ -98,14 +100,43 @@ fn light_and_shade(x: f32, head: f32, highlights: f32, shadows: f32) -> f32 {
     highlights * h + shadows * s
 }
 
+/// Light from a sensor is flat. This curve was fitted to files from seven cameras: to how
+/// macOS shows them, and to the cameras' own JPEGs. Each colour gets its own, as in a camera.
+fn develop(v: f32) -> f32 {
+    let g = pow(encode(v.clamp(0.0, 1.0)), 1.33);
+    decode(g + 0.7 * g * (1.0 - g)) + v.min(0.0)
+}
+/// The same with `develop` 1: for light that has the curve of video on it. Never to change.
+fn develop_before(v: f32) -> f32 {
+    let g = pow(encode(v.clamp(0.0, 1.0)), 1.75);
+    decode(g + 0.35 * g * g * (1.0 - g)) + v.min(0.0)
+}
+/// The brightest colour becomes a and the darkest b. The third stays where it was
+/// between them, so a colour does not turn into another one.
+fn stretch(c: V3, a: f32, b: f32) -> V3 {
+    let (hi, lo) = (top(c), low(c));
+    if hi - lo < 1e-6 {
+        return [a; 3];
+    }
+    c.map(|v| b + (a - b) * ((v - lo) / (hi - lo)))
+}
+
 impl Tone<'_> {
-    /// One amount of light -> 0..1 on a screen.
-    fn at(&self, light: f32) -> f32 {
-        let mut v = light.max(0.0);
+    /// Light above mid grey is eased in below the white.
+    fn shoulder(&self, v: f32) -> f32 {
         if v > GREY {
             let s = (self.white - GREY) / (1.0 - GREY);
-            v = GREY + (1.0 - GREY) * bend(((v - GREY) / (self.white - GREY)).min(1.0), s);
+            GREY + (1.0 - GREY) * bend(((v - GREY) / (self.white - GREY)).min(1.0), s)
+        } else {
+            v
         }
+    }
+    /// One amount of light -> 0..1 on a screen.
+    fn at(&self, light: f32) -> f32 {
+        self.after(self.shoulder(light.max(0.0)))
+    }
+    /// The same for light that is below the white already.
+    fn after(&self, v: f32) -> f32 {
         let mut g = encode(v);
         if self.blacks != 0.0 && g < PIVOT {
             let from = -self.blacks * 0.12;
@@ -130,17 +161,21 @@ impl Tone<'_> {
         }
         g
     }
-    /// The brightest and the darkest colour get the curve and the third stays
-    /// where it was between them, so a colour does not turn into another one.
     fn colour(&self, c: V3) -> V3 {
         let (hi, lo) = (top(c), low(c));
         // The strongest reds of P3 are just outside the wide colours: a little less
         // than nothing of another colour, which has to come out again.
-        let (a, b) = (decode(self.at(hi)), decode(self.at(lo)) + lo.min(0.0));
-        if hi - lo < 1e-6 {
-            return [a; 3];
+        stretch(c, decode(self.at(hi)), decode(self.at(lo)) + lo.min(0.0))
+    }
+    /// The same for RAW, which is developed on the way.
+    fn colour_raw(&self, c: V3, [to, back]: &[M3; 2], develop: fn(f32) -> f32) -> V3 {
+        let c = stretch(c, self.shoulder(top(c)), self.shoulder(low(c)));
+        let c = times(back, times(to, c).map(develop));
+        if self.blacks == 0.0 && self.contrast == 0.0 && self.brightness == 0.0 && self.fade == 0.0 && self.curves.is_empty() {
+            return c;
         }
-        c.map(|v| b + (a - b) * ((v - lo) / (hi - lo)))
+        let (hi, lo) = (top(c), low(c));
+        stretch(c, decode(self.after(hi.max(0.0))), decode(self.after(lo.max(0.0))) + lo.min(0.0))
     }
 }
 
@@ -298,10 +333,14 @@ impl Draw<'_> {
     /// place in the picture, for what belongs to that: the vignette and the grain.
     fn finish(&self, c: V3, uv: [f32; 2], at: [f32; 2], a: &Settings, curves: &[(&Curves, f32)]) -> V3 {
         let look = self.look;
-        let mut c = times(&self.from, c.map(|v| decode(v.max(0.0))));
+        let mut c = times(&self.from, self.photo.light(c.map(|v| v.max(0.0))));
 
         // Light. A colour can be a little below 0 here, see Tone::colour.
         let gain = a.exposure * 2.0;
+        // Stops between the white of a screen and the brightest there is. For RAW that is
+        // where the sensor is full, so nothing it saw is cut off. With `develop` 1, a part of it.
+        let room = if self.photo.develop > 1 { 1.0 } else { 0.6 };
+        let head = gain.max(0.0) + self.photo.raw.map_or(0.0, |base| log2(base) * room);
         let mut ev = gain;
         if let Some(s) = &self.around {
             let (fine, wide) = (s.fine.sample(uv[0], uv[1]), s.coarse.sample(uv[0], uv[1]));
@@ -321,7 +360,7 @@ impl Draw<'_> {
             // Less in the deepest shadows, where it is mostly noise.
             let calm = smoothstep(-9.5, -5.0, base);
             ev += calm * (small * a.texture * if a.texture > 0.0 { 1.3 } else { 0.85 } + large * a.clarity * if a.clarity > 0.0 { 0.7 } else { 0.6 });
-            ev += light_and_shade(base + gain, gain.max(0.0), a.highlights, a.shadows);
+            ev += light_and_shade(base + gain, head, a.highlights, a.shadows);
         }
         if self.frame.lens.corners != 0.0 {
             ev += self.frame.lens.corners * 1.5 * self.frame.out_there(uv);
@@ -344,14 +383,17 @@ impl Draw<'_> {
 
         // Tone: from here on 1 is the white of a screen.
         let tone = Tone {
-            white: exp2(gain.max(0.0) - a.whites),
+            white: exp2(head - a.whites),
             blacks: a.blacks,
             contrast: a.contrast,
             brightness: a.brightness,
             fade: a.fade,
             curves,
         };
-        c = tone.colour(c);
+        c = match &self.develop {
+            None => tone.colour(c),
+            Some(ways) => tone.colour_raw(c, ways, if self.photo.develop > 1 { develop } else { develop_before }),
+        };
         // The red, green and blue that people know, sRGB's: in the wide ones, more
         // green would also take red away. What is outside them stays outside.
         if curves.iter().any(|(own, _)| own.each.is_some()) {
@@ -464,6 +506,7 @@ pub fn draw_framed(photo: &Deep, look: &Look2, frame: &Frame, out: Space) -> Vec
         side: [aspect.min(1.0) as f32, (1.0 / aspect).min(1.0) as f32],
         luma: photo.space.luma(),
         from: between(photo.space, Space::Wide),
+        develop: photo.raw.map(|_| [between(Space::Wide, Space::P3), between(Space::P3, Space::Wide)]),
         to_srgb: between(Space::Wide, Space::Srgb),
         from_srgb: between(Space::Srgb, Space::Wide),
         t: Tables::new(out),

@@ -200,6 +200,29 @@ pub fn from_d50() -> [[f64; 3]; 3] {
     mul(&inverse(&Space::Wide.xyz()), &D50_TO_D65)
 }
 
+/// The curve of video (BT.709): 1.099 and where it starts.
+const VIDEO: (f64, f64) = (1.099_296_826_809_44, 0.018_053_968_510_807);
+
+/// Light 0..1 of a sensor -> the number that process 2 keeps, 0..1: the curve of video,
+/// then gamma 2.2. As in the app, and as process 1 has it.
+pub fn keep_light(light: f64) -> f64 {
+    let (a, toe) = VIDEO;
+    let v = if light < toe { light * 4.5 } else { a * power(light, 0.45) - (a - 1.0) };
+    power(v, 1.0 / 2.2)
+}
+/// And back.
+#[inline]
+pub fn kept_light(kept: f32) -> f32 {
+    const A: f32 = VIDEO.0 as f32;
+    const TOE: f32 = (VIDEO.1 * 4.5) as f32;
+    let v = pow(kept, 2.2);
+    if v < TOE {
+        v / 4.5
+    } else {
+        pow((v + (A - 1.0)) / A, 1.0 / 0.45)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

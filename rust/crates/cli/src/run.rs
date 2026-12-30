@@ -1,10 +1,10 @@
 //! run <pipeline> <photo>: every job once, and a file for every output.
 use crate::files::{open, safe, File};
-use crate::manifest::{find, pack, read_photo, sha256, store, summary, Made, Settings, COLOURS, FORMATS, KEEP};
+use crate::manifest::{develop_of, find, pack, read_photo, sha256, store, summary, Made, Settings, COLOURS, FORMATS, KEEP};
 use crate::Stop::{self, Mistake, Usage};
 use crate::{show, whole_look};
 use pandora_colour::Space;
-use pandora_core::manifest::{file_name, LookFile, Manifest, Output, PhotoFile, Step};
+use pandora_core::manifest::{file_name, LookFile, Manifest, Output, PhotoFile, Step, DEVELOP};
 use pandora_core::pipeline::{Out, Pipeline};
 use pandora_draw::{Deep, Frame, Look2};
 use pandora_photo::Exif;
@@ -57,6 +57,8 @@ struct Run<'a> {
     facts: Json,
     space: Space,
     photo: PhotoFile,
+    /// For the manifests.
+    develop: u8,
     /// Where the manifests go too.
     manifests: bool,
     /// In the pictures themselves.
@@ -171,6 +173,7 @@ impl Run<'_> {
             name: pandora_core::to_name(&format!("{}-{}", self.pipeline.name, o.name)),
             engine: env!("CARGO_PKG_VERSION").into(),
             process: 2,
+            develop: self.develop,
             photo: self.photo.clone(),
             files,
             heal: vec![],
@@ -227,9 +230,10 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
         }
     }
     let bytes = read_photo(photo)?;
-    let mut open = pandora_photo::open_deep(&bytes).map_err(|e| Mistake(format!("{photo}: {e}")))?;
+    let mut open = pandora_photo::open_deep(&bytes, DEVELOP).map_err(|e| Mistake(format!("{photo}: {e}")))?;
     let (w, h) = (open.w, open.h);
-    let mut facts = Exif::facts(open.exif.as_ref(), w, h);
+    crate::manifest::tell(photo, &open);
+    let mut facts = open.facts();
     if let (Some(f), Some(said)) = (facts.as_object_mut(), said.as_object()) {
         f.extend(said.clone());
     }
@@ -242,10 +246,11 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
         photo: PhotoFile {
             file: name.clone(),
             sha256: sha256(&bytes),
-            width: w as u32,
-            height: h as u32,
+            width: open.original.0 as u32,
+            height: open.original.1 as u32,
             facts: Manifest::facts_from(&facts),
         },
+        develop: develop_of(&bytes, 2),
         facts,
         exif: open.exif.take(),
         manifests,
@@ -254,7 +259,7 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
     };
     let px = std::mem::take(&mut open.rgba);
     let first = Here {
-        input: Rc::new(Deep::new(w, h, open.space, px)),
+        input: Rc::new(Deep::new(w, h, open.space, px).developed(open.raw, open.develop)),
         size: (w, h),
         look: None,
         steps: vec![],

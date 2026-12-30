@@ -5,7 +5,7 @@ mod run;
 
 use files::{open, safe, File};
 use manifest::{find, make, read_photo, sha256, Settings, COLOURS, KEEP};
-use pandora_core::manifest::{file_name, LookFile, Manifest, PhotoFile};
+use pandora_core::manifest::{file_name, LookFile, Manifest, PhotoFile, DEVELOP};
 use pandora_core::{self as engine, Input, Problem, Type};
 use pandora_photo::{Format, Keep};
 use serde_json::{json, Map, Value as Json};
@@ -283,6 +283,7 @@ fn apply(a: &Args) -> Res<()> {
     let (made, look) = make(
         photo,
         &bytes,
+        DEVELOP,
         |known| {
             facts = known.clone();
             finish(&files, a, known)
@@ -330,6 +331,7 @@ fn describe_edit(photo: &str, bytes: &[u8], files: &[File], look: Json, facts: &
         name: engine::to_name(name.rsplit_once('.').map_or(&name, |n| n.0)),
         engine: env!("CARGO_PKG_VERSION").into(),
         process,
+        develop: manifest::develop_of(bytes, process),
         photo: PhotoFile {
             file: name,
             sha256: sha256(bytes),

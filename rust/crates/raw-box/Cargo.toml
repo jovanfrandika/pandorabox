@@ -1,0 +1,25 @@
+[package]
+name = "pandora-raw-box"
+description = "Opens RAW photos in a sandbox: pandora-raw as WebAssembly, translated to Rust without unsafe code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[features]
+# Also builds pandora-raw-broken, for the tests.
+broken = []
+
+[dependencies]
+pandora-raw-facts = { path = "../raw-facts" }
+
+[build-dependencies]
+# An exact version, because it writes code that is compiled into the command.
+wasm2rs = { version = "=0.8.1", default-features = false }
+
+[dev-dependencies]
+pandora-raw = { path = "../raw" }
+
+[lints]
+workspace = true

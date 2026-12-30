@@ -1,6 +1,7 @@
 //! A photo file -> upright pixels: in sRGB with 8 bits per colour, as a browser
 //! gives them, or with every colour and all 16 bits it has.
 use crate::exif::Exif;
+use crate::raw::{self, Opened};
 use moxcms::{ColorProfile, DataColorSpace, Layout, ToneReprCurve, TransformOptions};
 use pandora_colour::{encode, from_d50, Space};
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
@@ -16,26 +17,59 @@ pub struct Picture {
     pub exif: Option<Exif>,
 }
 
-/// For process 2: 16 bits per colour with the sRGB curve, in the colours of
-/// `space`. That one holds every colour of the file.
+/// 16 bits per colour with the sRGB curve, in the colours of `space`. That one
+/// holds every colour of the file.
 pub struct DeepPicture {
     pub w: usize,
     pub h: usize,
     pub space: Space,
     pub rgba: Vec<[u16; 4]>,
     pub exif: Option<Exif>,
+    /// The size of the photo itself. The largest RAW photos are made smaller.
+    pub original: (usize, usize),
+    /// For RAW, how much brighter it starts. Its pixels have another curve, which `develop` says.
+    pub raw: Option<f32>,
+    /// 2 when RAW is kept as plain light, else 1. As in a manifest.
+    pub develop: u8,
+    /// What someone should know about how it was opened.
+    pub note: Option<&'static str>,
+}
+impl DeepPicture {
+    /// What the formulas of a look can use.
+    pub fn facts(&self) -> serde_json::Value {
+        let mut f = Exif::facts(self.exif.as_ref(), self.original.0, self.original.1);
+        f["raw"] = self.raw.is_some().into();
+        f
+    }
 }
 
-const DAMAGED: &str = "The photo could not be opened. It may be damaged.";
+pub(crate) const UNKNOWN: &str = "This kind of photo cannot be opened here yet. Use a JPEG, PNG or RAW photo.";
+pub(crate) const DAMAGED: &str = "The photo could not be opened. It may be damaged.";
 
-fn check(w: usize, h: usize) -> Result<(), String> {
+pub(crate) fn check(w: usize, h: usize) -> Result<(), String> {
     match w.checked_mul(h) {
         Some(1..=MAX_PIXELS) => Ok(()),
         _ => Err(format!("The photo is too large. The limit is {} million pixels.", MAX_PIXELS / 1_000_000)),
     }
 }
 
+/// For process 1. RAW has too little left in 8 bits: `open_raw` is for that.
 pub fn open(bytes: &[u8]) -> Result<Picture, String> {
+    if raw::is_raw(bytes) {
+        return match raw::open(bytes, Space::Srgb, 1)? {
+            Opened::Picture(_) => Err("A RAW photo does not fit in 8 bits.".into()),
+            Opened::Preview(jpeg, how) => {
+                let p = open(&jpeg)?;
+                let (w, h, rgba) = upright(p.w, p.h, p.rgba.as_chunks::<4>().0.to_vec(), how);
+                Ok(Picture {
+                    w,
+                    h,
+                    rgba: rgba.into_flattened(),
+                    exif: p.exif,
+                })
+            }
+        };
+    }
     let (w, h, px, icc, exif) = decode(bytes, false)?;
     let mut rgba: Vec<u8> = px.as_flattened().iter().map(|v| (v >> 8) as u8).collect();
     drop(px);
@@ -57,12 +91,43 @@ pub fn open(bytes: &[u8]) -> Result<Picture, String> {
     })
 }
 
-pub fn open_deep(bytes: &[u8]) -> Result<DeepPicture, String> {
+/// For process 2. develop: how a RAW photo starts, 1 or 2, as in a manifest.
+pub fn open_deep(bytes: &[u8], develop: u8) -> Result<DeepPicture, String> {
+    if raw::is_raw(bytes) {
+        return open_raw(bytes, Space::Wide, develop);
+    }
     let (w, h, mut px, icc, exif) = decode(bytes, true)?;
     let space = icc.map_or(Space::Srgb, |icc| keep_colours(&mut px, &icc));
     let exif = exif.as_deref().and_then(Exif::read);
     let (w, h, rgba) = upright(w, h, px, exif.as_ref().map_or(1, Exif::orientation));
-    Ok(DeepPicture { w, h, space, rgba, exif })
+    Ok(DeepPicture {
+        w,
+        h,
+        space,
+        rgba,
+        exif,
+        original: (w, h),
+        raw: None,
+        develop: 1,
+        note: None,
+    })
+}
+
+/// A RAW photo, in the colours of `space`: Wide for process 2, Srgb for process 1, which
+/// has no `develop`.
+/// When a camera packs its sensor in an unknown way, the JPEG it put beside it is
+/// opened, as in the app.
+pub fn open_raw(bytes: &[u8], space: Space, develop: u8) -> Result<DeepPicture, String> {
+    match raw::open(bytes, space, develop)? {
+        Opened::Picture(p) => Ok(p),
+        Opened::Preview(jpeg, how) => {
+            let mut p = open_deep(&jpeg, develop)?;
+            (p.w, p.h, p.rgba) = upright(p.w, p.h, p.rgba, how);
+            p.original = (p.w, p.h);
+            p.note = Some("This RAW photo could not be read, so the JPEG inside it was opened instead.");
+            Ok(p)
+        }
+    }
 }
 
 type Decoded = (usize, usize, Vec<[u16; 4]>, Option<Vec<u8>>, Option<Vec<u8>>);
@@ -72,7 +137,7 @@ fn decode(bytes: &[u8], deep: bool) -> Result<Decoded, String> {
     match bytes {
         [0xff, 0xd8, 0xff, ..] => jpeg(bytes),
         [0x89, b'P', b'N', b'G', ..] => png(bytes, deep),
-        _ => Err("This kind of photo cannot be opened here yet. Use a JPEG or PNG.".into()),
+        _ => Err(UNKNOWN.into()),
     }
 }
 fn widen(px: &[u8]) -> Vec<[u16; 4]> {
@@ -102,7 +167,7 @@ fn jpeg(bytes: &[u8]) -> Result<Decoded, String> {
 }
 
 /// The TIFF block of the first EXIF segment.
-fn jpeg_exif(b: &[u8]) -> Option<&[u8]> {
+pub(crate) fn jpeg_exif(b: &[u8]) -> Option<&[u8]> {
     let mut at = 2;
     loop {
         match b.get(at..at + 4)? {
@@ -253,7 +318,7 @@ fn keep_colours(px: &mut [[u16; 4]], icc: &[u8]) -> Space {
 }
 
 /// EXIF's eight ways to hold a camera.
-fn upright<T: Copy>(w: usize, h: usize, px: Vec<T>, how: u8) -> (usize, usize, Vec<T>) {
+pub(crate) fn upright<T: Copy>(w: usize, h: usize, px: Vec<T>, how: u8) -> (usize, usize, Vec<T>) {
     if !(2..=8).contains(&how) {
         return (w, h, px);
     }

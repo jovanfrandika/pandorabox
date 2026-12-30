@@ -65,13 +65,14 @@ rust/target/release/pandorabox apply photo.jpg examples/night-street.yaml -o new
 rust/target/release/pandorabox apply photo.jpg examples/base/film.yaml examples/square.yaml -o small.jpg --long-side 800
 ```
 
-It opens JPEG and PNG photos, turns them upright, and saves them as JPEG or PNG.
+It opens JPEG, PNG and [RAW photos](docs/reference.md#raw-photos), turns them upright, and
+saves them as JPEG or PNG.
 With `process: 2` in a file, or `--process 2`, a P3 photo keeps its colours
 (`--colours srgb` for sRGB), and a PNG can have `--bits 16`. Camera details and location are left out unless you ask for them with
 `--keep`. Formulas can use what the camera wrote in the photo, like its ISO. It
 never writes over a file you started with. `check`, `values` and `render` work as above.
 
-RAW photos, WebP and HEIC cannot be opened yet.
+WebP and HEIC cannot be opened yet.
 
 ### Several pictures in one go
 
@@ -94,6 +95,9 @@ rust/target/release/pandorabox reproduce new.yaml photo.jpg
 A [manifest](docs/reference.md#manifests) has everything that went into one picture,
 and `reproduce` gives the same file, to the last byte, on any computer. CI checks
 that on Linux, Windows and macOS.
+
+For a RAW photo it also says [how the photo starts](docs/reference.md#how-a-raw-photo-starts), so
+that edits from before a correction in version 0.16 keep their look.
 
 A finished photo can [hold its manifest](docs/reference.md#stored-in-the-photo) itself, also
 one exported from Pandora in the browser:
@@ -172,6 +176,16 @@ photo editor does on a graphics card (`rust/crates/cli/tests/app`):
 
 ```sh
 cd rust && cargo test --release
+```
+
+RAW photos are read in a [sandbox](docs/reference.md#raw-photos), which is made during the
+build. That takes some minutes, and needs the target `wasm32-unknown-unknown`: `rustup` gets
+it by itself. To test it with a decoder that is broken on purpose, and to see how long such
+a one can run:
+
+```sh
+cd rust && cargo test --release -p pandora-raw-box --features broken
+cd rust && cargo test --release -p pandora-raw-box --features broken -- --ignored --nocapture
 ```
 
 CI runs all of this on Linux and Windows with every supported Node.js, and weekly on
