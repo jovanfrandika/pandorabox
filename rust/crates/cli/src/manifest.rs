@@ -1,7 +1,8 @@
 //! Making a picture, writing down how, and making the same one again.
 use crate::files::{self, safe};
+use crate::run::{blend, draw, finished, nothing};
+use crate::show;
 use crate::Stop::{self, Mistake, Usage};
-use crate::{run::draw, show};
 use pandora_colour::Space;
 use pandora_core::manifest::{file_name, Manifest, Output, DEVELOP};
 use pandora_core::LIMITS;
@@ -9,7 +10,7 @@ use pandora_draw::Deep;
 use pandora_photo::{DeepPicture, Exif, Format, Keep};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
-use std::{fs, path::Path};
+use std::{fs, path::Path, rc::Rc};
 
 pub fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
@@ -43,17 +44,9 @@ pub fn read_photo(path: &str) -> Result<Vec<u8>, Stop> {
     fs::read(path).map_err(|e| Usage(format!("Cannot read {path}: {e}")))
 }
 
-/// The looks one after the other, each on the finished picture of the one before it.
-fn steps(mut photo: Deep, mut size: (usize, usize), looks: &[Json], colours: Space, long: usize, s: &Settings, exif: Option<&Exif>) -> Result<Made, Stop> {
-    let Some((last, before)) = looks.split_last() else {
-        return Err(Mistake("There is nothing to draw.".into()));
-    };
-    for look in before {
-        let (w, h, px) = draw(&photo, size, look, Space::Wide)?;
-        photo = Deep::new(w, h, Space::Wide, px);
-        size = (w, h);
-    }
-    let (w, h, px) = draw(&photo, size, last, colours)?;
+/// A look on a picture, as a file.
+fn finish(photo: Rc<Deep>, look: &Json, colours: Space, long: usize, s: &Settings, exif: Option<&Exif>) -> Result<Made, Stop> {
+    let (w, h, px) = draw(&photo, look, colours)?;
     drop(photo);
     let (w, h, px) = pandora_draw::smaller(px, w, h, long);
     pack(w, h, px, colours, s, exif)
@@ -97,8 +90,39 @@ fn make_jobs(name: &str, photo: &[u8], m: &Manifest, colours: Space, s: &Setting
     tell(name, &p);
     let mut px = std::mem::take(&mut p.rgba);
     pandora_draw::heal(&mut px, w, h, &m.full_look()["heal"]);
-    let photo = Deep::new(w, h, p.space, px).developed(p.raw, p.develop);
-    steps(photo, (w, h), &m.looks(), colours, m.output.long_side as usize, s, p.exif.as_ref())
+    let photo = Rc::new(Deep::new(w, h, p.space, px).developed(p.raw, p.develop));
+    let Some(last) = m.jobs.len().checked_sub(1) else {
+        return finish(photo, &m.full_look(), colours, m.output.long_side as usize, s, p.exif.as_ref());
+    };
+    // Every picture goes as soon as the last job that needs it has it.
+    let mut left = vec![0; last + 2];
+    let at = |n: Option<usize>| n.map_or(0, |n| n + 1);
+    for n in 0..=last {
+        let (from, with) = m.inputs(n);
+        left[at(from)] += 1;
+        with.into_iter().for_each(|w| left[at(w)] += 1);
+    }
+    let mut pictures = vec![Some(photo)];
+    let mut take = |pictures: &mut Vec<Option<Rc<Deep>>>, n: Option<usize>| {
+        let n = at(n);
+        left[n] -= 1;
+        let one = if left[n] == 0 { pictures[n].take() } else { pictures[n].clone() };
+        one.ok_or(Mistake("A job has no picture.".into()))
+    };
+    for (n, j) in m.jobs.iter().enumerate() {
+        let (from, with) = m.inputs(n);
+        let (mut photo, mut look) = (take(&mut pictures, from)?, j.full_look(m.process));
+        if let (Some(b), Some(with)) = (&j.blend, with) {
+            photo = blend(&j.name, photo, take(&mut pictures, with)?, b)?;
+            look = nothing();
+        }
+        if n == last {
+            return finish(photo, &look, colours, m.output.long_side as usize, s, p.exif.as_ref());
+        }
+        let next = if j.blend.is_some() { photo } else { finished(photo, &look)? };
+        pictures.push(Some(next));
+    }
+    Err(Mistake("There is nothing to draw.".into()))
 }
 
 /// What goes in the manifest of something new: loose files and pipelines do not say how a RAW
@@ -134,7 +158,7 @@ pub fn make(name: &str, photo: &[u8], develop: u8, look: impl FnOnce(&Json) -> R
         let mut px = std::mem::take(&mut p.rgba);
         pandora_draw::heal(&mut px, w, h, &look["heal"]);
         let photo = Deep::new(w, h, p.space, px).developed(p.raw, p.develop);
-        let mut made = steps(photo, (w, h), std::slice::from_ref(&look), colours, 0, s, p.exif.as_ref())?;
+        let mut made = finish(Rc::new(photo), &look, colours, 0, s, p.exif.as_ref())?;
         made.from = size;
         return Ok((made, look));
     } else {

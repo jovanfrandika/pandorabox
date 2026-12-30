@@ -1946,6 +1946,20 @@
    }
   }
  },
+ "lighter.yaml": {
+  "unknown": {
+   "process": 2,
+   "exposure": 25
+  },
+  "day": {
+   "process": 2,
+   "exposure": 25
+  },
+  "night": {
+   "process": 2,
+   "exposure": 25
+  }
+ },
  "masks/cold-shadows.yaml": {
   "unknown": {
    "process": 2,

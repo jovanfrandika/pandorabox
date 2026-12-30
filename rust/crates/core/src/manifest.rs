@@ -38,17 +38,41 @@ pub struct Manifest {
     pub jobs: Vec<Step>,
     pub output: Output,
 }
-/// One job: it starts from the finished picture of the one before it.
+/// One job: it starts from the finished picture of another one before it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     pub name: String,
+    /// None: the photo.
+    pub from: Option<String>,
+    /// In place of a geometry, a look and masks.
+    pub blend: Option<Mixed>,
     pub geometry: Map<String, Json>,
     pub look: Map<String, Json>,
     pub masks: Vec<(String, Area, Map<String, Json>)>,
 }
+/// Another picture on top.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mixed {
+    /// None: the photo.
+    pub with: Option<String>,
+    /// In %.
+    pub amount: u8,
+    pub mask: Option<Shape>,
+}
+impl Mixed {
+    fn json(&self) -> Json {
+        json!({ "with": self.with, "amount": self.amount, "mask": self.mask.as_ref().map(Shape::json) })
+    }
+}
 impl Step {
+    pub fn blend(name: &str, from: Option<&str>, blend: Mixed) -> Step {
+        Step {
+            blend: Some(blend),
+            ..Step::new(name, from, &Json::Null)
+        }
+    }
     /// look: finished, with its geometry and masks.
-    pub fn new(name: &str, look: &Json) -> Step {
+    pub fn new(name: &str, from: Option<&str>, look: &Json) -> Step {
         let masks = look["masks"].as_array().into_iter().flatten().filter_map(|m| {
             Some((
                 m["name"].as_str()?.to_string(),
@@ -61,6 +85,8 @@ impl Step {
         own.remove("masks");
         Step {
             name: name.into(),
+            from: from.map(String::from),
+            blend: None,
             geometry: Manifest::geometry_of(look),
             look: own,
             masks: masks.collect(),
@@ -83,6 +109,18 @@ impl Step {
     }
     /// ind: how far in.
     fn write(&self, o: &mut String, process: u8, ind: usize) {
+        if let Some(b) = &self.blend {
+            let _ = writeln!(o, "      blend:\n        with: {}\n        amount: {}", job_name(b.with.as_ref()), b.amount);
+            if let Some(mask) = &b.mask {
+                *o += "        mask:\n";
+                let mut own = String::new();
+                Area::Drawn(mask.clone()).write(&mut own);
+                for l in own.lines() {
+                    let _ = writeln!(o, "    {l}");
+                }
+            }
+            return;
+        }
         let mut own = geometry::write(&self.geometry);
         let look = body(settings(), &self.look, 2, false);
         own += &if look.is_empty() {
@@ -215,7 +253,26 @@ pub fn file_name(path: &str) -> String {
     js::cut(path.rsplit(['/', '\\']).next().unwrap_or(""), 200)
 }
 
+/// The name of a job in a file. The photo has none.
+fn job_name(n: Option<&String>) -> String {
+    n.map_or("null".into(), |n| quoted(n))
+}
+
 impl Manifest {
+    /// The number of the last job with this name before job `n`.
+    fn earlier(&self, name: Option<&String>, n: usize) -> Option<usize> {
+        self.jobs[..n].iter().rposition(|j| Some(&j.name) == name)
+    }
+    /// What job `n` starts from, and the picture that goes on top of it when it is a
+    /// blend. None: the photo.
+    pub fn inputs(&self, n: usize) -> (Option<usize>, Option<Option<usize>>) {
+        let j = &self.jobs[n];
+        (self.earlier(j.from.as_ref(), n), j.blend.as_ref().map(|b| self.earlier(b.with.as_ref(), n)))
+    }
+    /// Whether job `n` starts from the one before it, as it does when a file says nothing.
+    fn follows(&self, n: usize) -> bool {
+        self.jobs[n].from.as_ref() == n.checked_sub(1).map(|b| &self.jobs[b].name)
+    }
     pub fn facts_from(photo: &Json) -> Vec<(String, f64)> {
         FACTS.iter().filter_map(|k| Some(((*k).to_string(), photo[*k].as_f64()?))).collect()
     }
@@ -239,14 +296,6 @@ impl Manifest {
         }
         out.into()
     }
-    /// The look of each job in turn; without jobs there is one.
-    pub fn looks(&self) -> Vec<Json> {
-        if self.jobs.is_empty() {
-            return vec![self.full_look()];
-        }
-        self.jobs.iter().map(|j| j.full_look(self.process)).collect()
-    }
-
     /// Everything in it, for another program. `from_json` takes the same.
     pub fn json(&self) -> Json {
         let mut look = self.full_look();
@@ -272,12 +321,23 @@ impl Manifest {
             out["develop"] = self.develop.into();
         }
         if !self.jobs.is_empty() {
-            let one = |j: &Step| {
+            let one = |(i, j): (usize, &Step)| {
+                let mut out = Map::from_iter([("name".to_string(), json!(j.name))]);
+                if !self.follows(i) {
+                    out.insert("from".into(), json!(j.from));
+                }
+                if let Some(b) = &j.blend {
+                    out.insert("blend".into(), b.json());
+                    return Json::from(out);
+                }
                 let mut look = j.full_look(self.process);
                 let (geometry, masks) = ["geometry", "masks"].map(|k| look.as_object_mut().and_then(|l| l.remove(k))).into();
-                json!({ "name": j.name, "geometry": geometry.unwrap_or_else(|| json!({})), "look": look, "masks": masks.unwrap_or_else(|| json!([])) })
+                out.insert("geometry".into(), geometry.unwrap_or_else(|| json!({})));
+                out.insert("look".into(), look);
+                out.insert("masks".into(), masks.unwrap_or_else(|| json!([])));
+                out.into()
             };
-            out["jobs"] = self.jobs.iter().map(one).collect();
+            out["jobs"] = self.jobs.iter().enumerate().map(one).collect();
         }
         if t.long_side > 0 {
             out["output"]["longSide"] = t.long_side.into();
@@ -355,14 +415,34 @@ impl Manifest {
             }
             geometry::plain(&geometry)
         };
-        let job = |j: &Json| {
-            Some(Step {
-                name: text(&j["name"]),
-                geometry: lies(j),
-                look: j["look"].as_object()?.clone(),
-                masks: list(&j["masks"]).iter().map(mask).collect::<Option<_>>()?,
+        let name = |v: &Json| v.as_str().map(String::from);
+        let blend = |b: &Json| {
+            let mask = match area(&b["mask"]) {
+                Some(Area::Drawn(shape)) => Some(shape),
+                _ if b["mask"].is_null() => None,
+                _ => return None,
+            };
+            Some(Mixed {
+                with: name(&b["with"]),
+                amount: b["amount"].as_u64().and_then(|n| u8::try_from(n).ok())?,
+                mask,
             })
         };
+        let mut jobs: Vec<Step> = vec![];
+        for j in list(&v["jobs"]) {
+            let mixed = !j["blend"].is_null();
+            jobs.push(Step {
+                name: text(&j["name"]),
+                from: match j.get("from") {
+                    Some(from) => name(from),
+                    None => jobs.last().map(|j| j.name.clone()),
+                },
+                blend: if mixed { Some(blend(&j["blend"])?) } else { None },
+                geometry: lies(&j),
+                look: if mixed { Map::new() } else { j["look"].as_object()?.clone() },
+                masks: list(&j["masks"]).iter().map(mask).collect::<Option<_>>()?,
+            });
+        }
         Some(Manifest {
             name: crate::to_name(&text(&v["name"])),
             engine: env!("CARGO_PKG_VERSION").into(),
@@ -390,7 +470,7 @@ impl Manifest {
             geometry: lies(v),
             look: v["look"].as_object()?.clone(),
             masks: list(&v["masks"]).iter().map(mask).collect::<Option<_>>()?,
-            jobs: list(&v["jobs"]).iter().map(job).collect::<Option<_>>()?,
+            jobs,
             output: Output {
                 file: file_name(&text(&t["file"])),
                 format: text(&t["format"]),
@@ -426,7 +506,7 @@ impl Manifest {
         let jobs = |m: &Manifest| {
             m.jobs
                 .iter()
-                .map(|j| (j.name.clone(), j.geometry.clone(), mean(&j.look), of(&j.masks)))
+                .map(|j| (j.name.clone(), j.from.clone(), j.blend.clone(), j.geometry.clone(), mean(&j.look), of(&j.masks)))
                 .collect::<Vec<_>>()
         };
         jobs(self) == jobs(o)
@@ -479,16 +559,23 @@ impl Manifest {
         if self.jobs.is_empty() {
             let one = Step {
                 name: String::new(),
+                from: None,
+                blend: None,
                 geometry: self.geometry.clone(),
                 look: self.look.clone(),
                 masks: self.masks.clone(),
             };
             one.write(&mut o, self.process, 0);
         } else {
-            o += "  jobs: # each on top of the one before it\n";
+            let straight = (0..self.jobs.len()).all(|n| self.follows(n));
+            o += "  jobs: # each on top of the one before it";
+            o += if straight { "\n" } else { ", or of its \"from\"\n" };
         }
-        for j in &self.jobs {
+        for (i, j) in self.jobs.iter().enumerate() {
             let _ = writeln!(o, "    - name: {}", quoted(&j.name));
+            if !self.follows(i) {
+                let _ = writeln!(o, "      from: {}", job_name(j.from.as_ref()));
+            }
             j.write(&mut o, self.process, 4);
         }
         let t = &self.output;
@@ -697,6 +784,30 @@ fn step(r: &mut Reader, spec: &[Entry], process: u8) -> (Option<(Settings, Setti
     (look, masks)
 }
 
+/// The job that `from` or `with` names. It has to come first, so there are no circles.
+fn earlier(r: &mut Reader, n: &Node, jobs: &[Step]) -> Option<String> {
+    let found = n.text().filter(|t| jobs.iter().any(|j| j.name == *t));
+    if found.is_none() && !n.is_null() {
+        r.report(format!("There is no job \"{}\" before this one.", js::cut(n.text().unwrap_or(""), 40)), n.at);
+    }
+    found.map(String::from)
+}
+fn mixed(r: &mut Reader, n: &Node, jobs: &[Step], process: u8) -> Option<Mixed> {
+    let e = r.entries(Some(n), Some(&["with", "amount", "mask"]), "\"blend\"");
+    let Some(other) = get(&e, "with") else {
+        r.report("A blend needs \"with\": the job whose picture goes on top, or null for the photo.", n.at);
+        return None;
+    };
+    let with = earlier(r, other, jobs);
+    let amount = r.whole(get(&e, "amount"), "The amount", 0.0, 100.0) as u8;
+    let mut mask = None;
+    if let Some(n) = get(&e, "mask").filter(|n| !n.is_null()) {
+        let m = r.entries(Some(n), Some(&["linear", "radial", "invert"]), "The mask of a blend");
+        mask = finished(r, &m, Kind::Mask, process)?.shape;
+    }
+    Some(Mixed { with, amount, mask })
+}
+
 fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
     let top = r.entries(root, Some(&["apiVersion", "kind", "metadata", "spec"]), "A manifest");
     if get(&top, "apiVersion").and_then(Node::text) != Some(API_VERSION) || get(&top, "kind").and_then(Node::text) != Some("Edit") {
@@ -763,11 +874,25 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
             r.report("With \"jobs\", all looks, masks and geometry are in the jobs.", both.at);
         }
         for n in list.iter().take(LIMITS.jobs) {
-            let e = r.entries(Some(n), Some(&["name", "geometry", "look", "masks"]), "A job");
+            let e = r.entries(Some(n), Some(&["name", "from", "blend", "geometry", "look", "masks"]), "A job");
             let name = r.text(get(&e, "name"), "The name", 200);
-            if let (Some((look, geometry)), masks) = step(r, &e, process) {
-                jobs.push(Step { name, geometry, look, masks });
+            let from = match get(&e, "from") {
+                Some(n) => earlier(r, n, &jobs),
+                None => jobs.last().map(|j: &Step| j.name.clone()),
+            };
+            let mut new = Step::new(&name, from.as_deref(), &Json::Null);
+            if let Some(n) = get(&e, "blend").filter(|n| !n.is_null()) {
+                if let Some(both) = ["geometry", "look", "masks"].iter().find_map(|k| get(&e, k)) {
+                    r.report("A job with \"blend\" has no look, masks or geometry.", both.at);
+                }
+                new.blend = mixed(r, n, &jobs, process);
+            } else if let (Some((look, geometry)), masks) = step(r, &e, process) {
+                (new.look, new.geometry, new.masks) = (look, geometry, masks);
             }
+            jobs.push(new);
+        }
+        if let Some(n) = list.iter().zip(&jobs).filter(|(_, j)| j.blend.is_some()).nth(LIMITS.blends) {
+            r.report(format!("At most {} jobs have a \"blend\".", LIMITS.blends), n.0.at);
         }
     }
     let t = r.entries(
@@ -801,7 +926,7 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
         pixels,
     };
     let (look, geometry) = look?;
-    Some(Manifest {
+    let m = Manifest {
         name,
         engine: r.text(get(&spec, "engine"), "The engine", 40),
         process,
@@ -814,5 +939,16 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
         masks,
         jobs,
         output,
-    })
+    };
+    // Every picture but the last goes in another one.
+    let mut used = vec![false; m.jobs.len()];
+    for n in 0..m.jobs.len() {
+        let (from, with) = m.inputs(n);
+        from.into_iter().chain(with.flatten()).for_each(|i| used[i] = true);
+    }
+    if let Some(n) = used.iter().rev().skip(1).position(|u| !u) {
+        let name = js::cut(&m.jobs[used.len() - 2 - n].name, 40);
+        r.report(format!("No other job uses \"{name}\"."), get(&spec, "jobs").map_or(0, |n| n.at));
+    }
+    Some(m)
 }

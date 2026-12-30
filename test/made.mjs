@@ -110,6 +110,7 @@ export const MADE = {
   healed: { photo: `${app}/phone.jpg`, files: ['BUSY', 'LENS'], out: 'a.jpg', spots: SPOTS },
   painted: { photo: `${app}/phone.jpg`, files: ['BUSY', 'GEOMETRY'], out: 'a.jpg', brushes: BRUSHES },
   pipeline: { photo: `${app}/phone.jpg`, pipeline: 'examples/two-versions.yaml', output: 'print' },
+  blend: { photo: `${app}/phone.jpg`, pipeline: 'examples/bright-and-dark.yaml', output: 'photo' },
   kelvin: { photo: `${app}/phone.jpg`, files: ['LAMP', 'examples/masks/lamplight.yaml'], out: 'a.png', more: ['--bits', '16'] },
   'raw-kelvin': { photo: `${app}/raw.dng`, files: ['LAMP'], out: 'a.png', more: ['--bits', '16'] },
   neon: { photo: `${app}/phone.jpg`, files: ['examples/film/neon.yaml'], out: 'a.png', more: ['--bits', '16'] },

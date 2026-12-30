@@ -32,6 +32,8 @@ pub struct Limits {
     pub manifest_size: usize,
     /// Of a pipeline, and the pictures it makes.
     pub jobs: usize,
+    /// Jobs of a pipeline that put two pictures together: one has to wait for the other.
+    pub blends: usize,
     pub gap: f64,
     /// More mistakes than this are not looked for.
     pub errors: usize,
@@ -53,6 +55,7 @@ pub const LIMITS: Limits = Limits {
     stroke_points: 2000,
     manifest_size: 8 * 1024 * 1024,
     jobs: 20,
+    blends: 8,
     gap: 0.01,
     errors: 50,
 };

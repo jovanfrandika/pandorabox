@@ -4,19 +4,25 @@ use crate::manifest::{develop_of, find, pack, read_photo, sha256, store, summary
 use crate::Stop::{self, Mistake, Usage};
 use crate::{show, whole_look};
 use pandora_colour::Space;
-use pandora_core::manifest::{file_name, LookFile, Manifest, Output, PhotoFile, Step, DEVELOP};
+use pandora_core::manifest::{file_name, LookFile, Manifest, Mixed, Output, PhotoFile, Step, DEVELOP};
 use pandora_core::pipeline::{Out, Pipeline};
+use pandora_core::Shape;
 use pandora_draw::{Deep, Frame, Look2};
 use pandora_photo::Exif;
 use serde_json::{json, Value as Json};
-use std::{collections::HashSet, fs, path::Path, rc::Rc, time::Instant};
+use std::cell::RefCell;
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::Path,
+    rc::Rc,
+    time::Instant,
+};
 
 /// A picture that was not drawn yet: outputs want it in their own colours, and the
 /// jobs on top of it in all there are.
 struct Here {
     input: Rc<Deep>,
-    /// Of the input.
-    size: (usize, usize),
     /// None: the input as it is.
     look: Option<Json>,
     steps: Vec<Step>,
@@ -24,20 +30,43 @@ struct Here {
 impl Here {
     /// How large it will be.
     fn size(&self) -> (usize, usize) {
-        let (w, h) = self.size;
+        let (w, h) = (self.input.w, self.input.h);
         self.look.as_ref().map_or((w, h), |l| Frame::read(&l["geometry"], w, h).out)
     }
     fn picture(self) -> Result<Rc<Deep>, Stop> {
-        let Some(look) = &self.look else { return Ok(self.input) };
-        let (w, h, px) = draw(&self.input, self.size, look, Space::Wide)?;
-        drop(self.input); // before the next one needs room for its small copies
-        Ok(Rc::new(Deep::new(w, h, Space::Wide, px)))
+        match &self.look {
+            Some(look) => finished(self.input, look),
+            None => Ok(self.input),
+        }
     }
+}
+/// A look on a picture, for the jobs on top of it.
+pub fn finished(photo: Rc<Deep>, look: &Json) -> Result<Rc<Deep>, Stop> {
+    let (w, h, px) = draw(&photo, look, Space::Wide)?;
+    drop(photo); // before the next one needs room for its small copies
+    Ok(Rc::new(Deep::new(w, h, Space::Wide, px)))
+}
+/// Two pictures into one. The photo itself first gets the colours that jobs have.
+pub fn blend(name: &str, base: Rc<Deep>, with: Rc<Deep>, b: &Mixed) -> Result<Rc<Deep>, Stop> {
+    let ready = |p: Rc<Deep>| {
+        if p.space == Space::Wide && p.raw.is_none() {
+            Ok(p)
+        } else {
+            finished(p, &nothing())
+        }
+    };
+    let (base, with) = (ready(base)?, ready(with)?);
+    let mask = b.mask.as_ref().map_or(Json::Null, Shape::json);
+    let px = pandora_draw::blend(&base, &with, f32::from(b.amount) / 100.0, &mask).map_err(|e| Mistake(format!("{}: {e}", safe(name))))?;
+    let (w, h) = (base.w, base.h);
+    drop((base, with));
+    Ok(Rc::new(Deep::new(w, h, Space::Wide, px)))
 }
 
 type Pixels = Vec<[u16; 4]>;
 /// look: with its masks and geometry, for process 2.
-pub fn draw(photo: &Deep, (w, h): (usize, usize), look: &Json, out: Space) -> Result<(usize, usize, Pixels), Stop> {
+pub fn draw(photo: &Deep, look: &Json, out: Space) -> Result<(usize, usize, Pixels), Stop> {
+    let (w, h) = (photo.w, photo.h);
     let read = Look2::read(look, w, h).map_err(Mistake)?;
     let frame = Frame::read(&look["geometry"], w, h);
     let px = pandora_draw::draw_framed(photo, &read, &frame, out);
@@ -47,12 +76,25 @@ pub fn nothing() -> Json {
     json!({ "process": 2 })
 }
 
+/// A picture that a blend needs, and how it was made.
+type Part = (Rc<Deep>, Vec<Step>);
+/// A blend that has one of its pictures, or none yet.
+#[derive(Default)]
+struct Half {
+    /// It is off, so it needs nothing.
+    off: bool,
+    /// With its mask.
+    base: Option<(Part, Option<Shape>)>,
+    top: Option<Part>,
+}
+
 struct Run<'a> {
     pipeline: &'a Pipeline,
     file: &'a File,
     outputs: Vec<(Out, String)>,
     /// The jobs that lead to an output.
     needed: HashSet<usize>,
+    waiting: RefCell<HashMap<usize, Half>>,
     exif: Option<Exif>,
     facts: Json,
     space: Space,
@@ -73,17 +115,33 @@ impl Run<'_> {
         (facts["width"], facts["height"]) = (w.into(), h.into());
         let load = |p: &str| self.file.load(p);
         // A job that is off hands on what it gets, so what is on top of it belongs here.
-        let (mut same, mut next, mut i) = (vec![from], vec![], 0);
+        let (mut same, mut next, mut bases, mut tops, mut i) = (vec![from], vec![], vec![], vec![], 0);
         while i < same.len() {
             let base = same[i];
-            for (n, j) in self.pipeline.jobs.iter().enumerate().filter(|(n, j)| j.from == base && self.needed.contains(n)) {
+            for (n, j) in self.pipeline.jobs.iter().enumerate().filter(|(n, _)| self.needed.contains(n)) {
+                if j.blend.as_ref().is_some_and(|b| b.with == base) {
+                    tops.push(n);
+                }
+                if j.from != base {
+                    continue;
+                }
                 if !j.runs(&facts) {
                     println!("{}: off for this picture", safe(&j.name));
                     same.push(Some(n));
+                    if j.blend.is_some() {
+                        self.waiting.borrow_mut().insert(n, Half { off: true, ..Half::default() });
+                    }
                     continue;
                 }
                 let r = j.apply(&facts, &load);
                 r.errors.iter().for_each(show);
+                if j.blend.is_some() {
+                    if r.look.is_none() {
+                        return Err(Mistake(String::new()));
+                    }
+                    bases.push((n, r.masks.into_iter().next().map(|m| m.shape)));
+                    continue;
+                }
                 let mut look = whole_look(r).ok_or(Mistake(String::new()))?;
                 look["process"] = json!(2);
                 next.push((n, look));
@@ -93,25 +151,73 @@ impl Run<'_> {
         for (o, path) in self.outputs.iter().filter(|(o, _)| same.contains(&Some(o.from))) {
             self.save(&here, o, path)?;
         }
-        if next.is_empty() {
+        tops.retain(|n| !self.waiting.borrow().get(n).is_some_and(|h| h.off));
+        if next.is_empty() && bases.is_empty() && tops.is_empty() {
             return Ok(());
         }
         let steps = here.steps.clone();
-        let mut picture = Some(here.picture()?);
-        let last = next.len() - 1;
+        let before = steps.last().map(|t| t.name.clone());
+        let picture = here.picture()?;
+        let mut ready = vec![];
+        for (n, mask) in bases {
+            let mut all = self.waiting.borrow_mut();
+            let half = all.entry(n).or_default();
+            half.base = Some(((picture.clone(), steps.clone()), mask));
+            ready.push(n);
+        }
+        for n in tops {
+            self.waiting.borrow_mut().entry(n).or_default().top = Some((picture.clone(), steps.clone()));
+            ready.push(n);
+        }
+        let mut picture = Some(picture);
+        let count = next.len();
         for (i, (n, look)) in next.into_iter().enumerate() {
-            let input = if i == last { picture.take() } else { picture.clone() };
+            // The last one to need a picture gets it, so it is gone when that one is drawn.
+            let input = if i + 1 == count { picture.take() } else { picture.clone() };
             let mut steps = steps.clone();
-            steps.push(Step::new(&self.pipeline.jobs[n].name, &look));
+            steps.push(Step::new(&self.pipeline.jobs[n].name, before.as_deref(), &look));
             let here = Here {
                 input: input.ok_or(Mistake("A job has no picture.".into()))?,
-                size: (w, h),
                 look: Some(look),
                 steps,
             };
             self.on(Some(n), here)?;
         }
+        drop(picture);
+        for n in ready {
+            self.both(n)?;
+        }
         Ok(())
+    }
+
+    /// A blend, when both its pictures are there.
+    fn both(&self, n: usize) -> Result<(), Stop> {
+        let half = {
+            let mut all = self.waiting.borrow_mut();
+            if !all.get(&n).is_some_and(|h| h.base.is_some() && h.top.is_some()) {
+                return Ok(());
+            }
+            all.remove(&n).unwrap_or_default()
+        };
+        let (Some(((base, mut steps), mask)), Some((top, others))) = (half.base, half.top) else {
+            return Ok(());
+        };
+        let j = &self.pipeline.jobs[n];
+        let name = |s: &[Step]| s.last().map(|t| t.name.clone());
+        let mixed = Mixed {
+            with: name(&others),
+            amount: j.blend.as_ref().map_or(0, |b| b.amount),
+            mask,
+        };
+        let from = name(&steps);
+        for t in others {
+            if !steps.iter().any(|s| s.name == t.name) {
+                steps.push(t);
+            }
+        }
+        let input = blend(&j.name, base, top, &mixed)?;
+        steps.push(Step::blend(&j.name, from.as_deref(), mixed));
+        self.on(Some(n), Here { input, look: None, steps })
     }
 
     fn save(&self, here: &Here, o: &Out, path: &str) -> Result<(), Stop> {
@@ -125,7 +231,7 @@ impl Run<'_> {
             keep: find(&KEEP, &o.keep).unwrap_or(pandora_photo::Keep::Nothing),
         };
         let colours = s.colours.unwrap_or(own);
-        let (w, h, px) = draw(&here.input, here.size, here.look.as_ref().unwrap_or(&nothing()), colours)?;
+        let (w, h, px) = draw(&here.input, here.look.as_ref().unwrap_or(&nothing()), colours)?;
         let (w, h, px) = pandora_draw::smaller(px, w, h, o.long_side as usize);
         let made = pack(w, h, px, colours, &s, self.exif.as_ref())?;
         let mut m = if self.manifests || self.store {
@@ -154,7 +260,7 @@ impl Run<'_> {
             .steps
             .iter()
             .filter_map(|t| self.pipeline.jobs.iter().find(|j| j.name == t.name))
-            .flat_map(|j| &j.files)
+            .flat_map(|j| j.uses())
         {
             let one = LookFile {
                 file: file_name(&f.path),
@@ -167,7 +273,7 @@ impl Run<'_> {
         // With every job off there is still a picture: the photo, drawn with nothing.
         let mut jobs = here.steps.clone();
         if jobs.is_empty() {
-            jobs.push(Step::new("photo", &nothing()));
+            jobs.push(Step::new("photo", None, &nothing()));
         }
         Manifest {
             name: pandora_core::to_name(&format!("{}-{}", self.pipeline.name, o.name)),
@@ -242,6 +348,7 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
         pipeline: &p,
         file: &file,
         needed,
+        waiting: RefCell::default(),
         space: open.space,
         photo: PhotoFile {
             file: name.clone(),
@@ -260,7 +367,6 @@ pub fn run(pipeline: &str, photo: &str, to: &str, said: &Json, only: &[String], 
     let px = std::mem::take(&mut open.rgba);
     let first = Here {
         input: Rc::new(Deep::new(w, h, open.space, px).developed(open.raw, open.develop)),
-        size: (w, h),
         look: None,
         steps: vec![],
     };

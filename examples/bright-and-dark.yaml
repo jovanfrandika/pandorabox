@@ -1,0 +1,24 @@
+# A bright and a dark version of one photo, put together: the dark one at the top.
+#   pandorabox run examples/bright-and-dark.yaml photo.jpg -o finished
+apiVersion: pandora/v1
+kind: Pipeline
+metadata:
+  name: bright-and-dark
+  description: The sky of a dark version on the ground of a bright one.
+spec:
+  jobs:
+    bright:
+      use: [{ file: lighter.yaml, values: { light: 30 } }]
+    dark:
+      use: [{ file: lighter.yaml, values: { light: -40 } }]
+    both:
+      from: bright
+      blend:
+        with: dark                    # goes on top
+        amount: 80                    # in %
+        mask: masks/darken-sky.yaml   # only its shape counts
+    finish:
+      from: both
+      use: [base/film.yaml]
+  outputs:
+    photo: { from: finish }

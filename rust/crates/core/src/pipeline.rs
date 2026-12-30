@@ -1,6 +1,7 @@
 //! `kind: Pipeline`: Pandora files in jobs, one job on top of another, and the
 //! pictures that come out. Every job starts from the finished picture of another
-//! one, or from the photo, so what it does cannot change what came before it.
+//! one, or from the photo, so what it does cannot change what came before it. A job
+//! with `blend` puts a second picture on the one it starts from.
 use crate::apply::{apply, Applied, Input};
 use crate::manifest::{COLOURS, FORMATS, KEEP};
 use crate::names::{is_name, to_name};
@@ -25,10 +26,22 @@ pub struct Job {
     /// The number of the job it builds on. None: the photo.
     pub from: Option<usize>,
     pub files: Vec<Use>,
+    /// In place of files.
+    pub blend: Option<Blend>,
     /// Switched off by hand, whatever `when` says.
     pub off: bool,
     when: Option<Amount>,
     place: Place,
+}
+/// Another picture on top of the one the job starts from.
+#[derive(Debug, Clone)]
+pub struct Blend {
+    /// The number of its job. None: the photo.
+    pub with: Option<usize>,
+    /// How much of it, in %.
+    pub amount: u8,
+    /// Where. Only the shape of the mask counts.
+    pub mask: Option<Use>,
 }
 /// A file and what its values are set to.
 #[derive(Debug, Clone)]
@@ -72,12 +85,16 @@ impl Job {
     pub fn runs(&self, photo: &Json) -> bool {
         !self.off && self.when.as_ref().is_none_or(|w| w.yes(&photo_facts(photo)))
     }
+    /// Every file it needs, also the mask of a blend.
+    pub fn uses(&self) -> impl Iterator<Item = &Use> {
+        self.files.iter().chain(self.blend.iter().filter_map(|b| b.mask.as_ref()))
+    }
     /// Its files on the picture it starts from. Every mistake says where it is.
+    /// Of a blend: only its mask.
     pub fn apply(&self, photo: &Json, load: Load) -> Applied {
-        let texts: Vec<String> = self.files.iter().map(|f| load(&f.path).unwrap_or_default()).collect();
+        let texts: Vec<String> = self.uses().map(|f| load(&f.path).unwrap_or_default()).collect();
         let list: Vec<Input> = self
-            .files
-            .iter()
+            .uses()
             .zip(&texts)
             .map(|(f, text)| Input {
                 file: &f.path,
@@ -89,11 +106,19 @@ impl Job {
         let mut out = apply(&list, photo);
         // A wrong value has no line in the file itself: it is the pipeline that sets it.
         for e in &mut out.errors {
-            if let Some(f) = self.files.iter().find(|f| e.line.is_none() && e.file.as_ref() == Some(&f.path)) {
+            if let Some(f) = self.uses().find(|f| e.line.is_none() && e.file.as_ref() == Some(&f.path)) {
                 *e = f.place.problem(format!("{}: {}", f.path, e.message));
             } else if e.file.is_none() {
                 *e = self.place.problem(e.message.clone());
             }
+        }
+        let mask = self.blend.as_ref().and_then(|b| b.mask.as_ref());
+        if let Some(f) = mask.filter(|_| out.errors.is_empty() && out.masks.len() != 1) {
+            out.errors.push(
+                f.place
+                    .problem(format!("{}: the mask of a blend is a file of \"kind: Mask\".", js::cut(&f.path, 100))),
+            );
+            out.look = None;
         }
         out
     }
@@ -128,12 +153,18 @@ impl Pipeline {
     }
     /// Everything in it, for another program. `when` is only whether there is one.
     pub fn json(&self) -> Json {
+        let of = |n: Option<usize>| n.map(|n| &self.jobs[n].name);
+        let file = |f: &Use| json!({ "file": f.path, "values": f.values });
         let job = |j: &Job| {
-            json!({
-                "name": j.name, "from": j.from.map(|f| &self.jobs[f].name), "off": j.off, "when": j.when.is_some(),
-                "use": j.files.iter().map(|f| json!({ "file": f.path, "values": f.values })).collect::<Json>(),
+            let mut out = json!({
+                "name": j.name, "from": of(j.from), "off": j.off, "when": j.when.is_some(),
+                "use": j.files.iter().map(file).collect::<Json>(),
                 "at": { "line": j.place.line, "column": j.place.column },
-            })
+            });
+            if let Some(b) = &j.blend {
+                out["blend"] = json!({ "with": of(b.with), "amount": b.amount, "mask": b.mask.as_ref().map(file) });
+            }
+            out
         };
         let out = |o: &Out| {
             json!({
@@ -147,10 +178,10 @@ impl Pipeline {
             "outputs": self.outputs.iter().map(out).collect::<Json>(),
         })
     }
-    /// From the first job to this one.
+    /// This job and all it needs, each after the ones it starts from.
     pub fn chain(&self, job: usize) -> Vec<usize> {
-        let mut out: Vec<usize> = std::iter::successors(Some(job), |j| self.jobs[*j].from).collect();
-        out.reverse();
+        let mut out = vec![];
+        before(&self.jobs, job, &mut out);
         out
     }
     /// Jobs that are in no picture.
@@ -159,6 +190,20 @@ impl Pipeline {
         let left = self.jobs.iter().enumerate().filter(|(i, _)| !used.contains(i));
         left.map(|(_, j)| j.place.problem(format!("No output needs \"{}\", so it is skipped.", j.name)))
             .collect()
+    }
+}
+
+impl Job {
+    /// The jobs it starts from, without the photo.
+    fn inputs(&self) -> impl Iterator<Item = usize> {
+        self.from.into_iter().chain(self.blend.as_ref().and_then(|b| b.with))
+    }
+}
+/// `job` after all it needs. There is no circle in jobs that were read.
+fn before(jobs: &[Job], job: usize, out: &mut Vec<usize>) {
+    if !out.contains(&job) {
+        jobs[job].inputs().for_each(|j| before(jobs, j, out));
+        out.push(job);
     }
 }
 
@@ -221,10 +266,27 @@ fn read(r: &mut Reader, file: &str, load: Load) -> Option<Pipeline> {
     if !r.errors.is_empty() {
         return None;
     }
+    if let Some(n) = jobs.iter().enumerate().filter(|(_, j)| j.blend.is_some()).nth(LIMITS.blends) {
+        r.report(format!("A pipeline can have at most {} jobs with \"blend\".", LIMITS.blends), list[n.0].2);
+        return None;
+    }
     // Going back from any job has to end at the photo, not at the job itself.
     for (i, (n, _, at)) in list.iter().enumerate() {
-        if std::iter::successors(jobs[i].from, |j| jobs[*j].from).take(jobs.len()).any(|j| j == i) {
-            r.report(format!("\"{n}\" builds on itself, through the \"from\" of the jobs before it."), *at);
+        let mut seen = vec![];
+        let mut next: Vec<usize> = jobs[i].inputs().collect();
+        while let Some(j) = next.pop() {
+            if !seen.contains(&j) {
+                seen.push(j);
+                next.extend(jobs[j].inputs());
+            }
+        }
+        if seen.contains(&i) {
+            let how = if jobs.iter().any(|j| j.blend.is_some()) {
+                "the jobs it starts from"
+            } else {
+                "the \"from\" of the jobs before it"
+            };
+            r.report(format!("\"{n}\" builds on itself, through {how}."), *at);
             return None;
         }
     }
@@ -239,7 +301,7 @@ fn read(r: &mut Reader, file: &str, load: Load) -> Option<Pipeline> {
         }
         list.iter().filter_map(|e| output(r, e, &names)).collect()
     } else {
-        let last = (0..jobs.len()).filter(|i| jobs.iter().all(|j| j.from != Some(*i)));
+        let last = (0..jobs.len()).filter(|i| jobs.iter().all(|j| j.inputs().all(|j| j != *i)));
         last.map(|i| Out::plain(names[i], i)).collect()
     };
     Some(Pipeline {
@@ -263,7 +325,7 @@ fn from(r: &mut Reader, n: &Node, names: &[&str]) -> Option<usize> {
 }
 
 fn job(r: &mut Reader, n: &str, node: &Node, at: usize, names: &[&str], file: &str, load: Load) -> Job {
-    let e = r.entries(Some(node), Some(&["from", "off", "when", "use"]), "A job");
+    let e = r.entries(Some(node), Some(&["from", "off", "when", "use", "blend"]), "A job");
     let place = r.src.place(at);
     let from = get(&e, "from").filter(|n| !n.is_null()).and_then(|n| from(r, n, names));
     let scope = formula::Scope {
@@ -281,29 +343,56 @@ fn job(r: &mut Reader, n: &str, node: &Node, at: usize, names: &[&str], file: &s
         },
         None => false,
     };
+    let blend = get(&e, "blend").filter(|n| !n.is_null());
     let list = get(&e, "use").and_then(Node::seq).unwrap_or(&[]);
-    if list.is_empty() || list.len() > LIMITS.more_files {
+    if let (Some(_), Some(both)) = (blend, get(&e, "use")) {
+        r.report("A job has \"use\" or \"blend\", not both. Put the files in a job of their own.", both.at);
+    } else if blend.is_none() && (list.is_empty() || list.len() > LIMITS.more_files) {
         r.report(
             format!("A job needs \"use\": a list of 1 to {} Pandora files, like [film.yaml].", LIMITS.more_files),
             get(&e, "use").map_or(at, |n| n.at),
         );
     }
     let files = list.iter().take(LIMITS.more_files).filter_map(|n| used(r, n, file, load)).collect();
+    let blend = blend.and_then(|n| blended(r, n, from, names, file, load));
     Job {
         name: n.into(),
         from,
         files,
+        blend,
         off,
         when,
         place,
     }
 }
 
+/// { with: dark, amount: 60, mask: sky.yaml }
+fn blended(r: &mut Reader, n: &Node, first: Option<usize>, names: &[&str], file: &str, load: Load) -> Option<Blend> {
+    let e = r.entries(Some(n), Some(&["with", "amount", "mask"]), "\"blend\"");
+    let Some(other) = get(&e, "with") else {
+        r.report("A blend needs \"with\": the job whose picture goes on top, or null for the photo.", n.at);
+        return None;
+    };
+    let with = if other.is_null() { None } else { Some(from(r, other, names)?) };
+    if with == first {
+        r.report("A blend needs two pictures, but \"from\" and \"with\" are the same one.", other.at);
+    }
+    let (amount, mask) = (get(&e, "amount"), get(&e, "mask").filter(|n| !n.is_null()));
+    if amount.is_none() && mask.is_none() {
+        r.report("A blend needs an \"amount\" from 0 to 100, a \"mask\", or both.", n.at);
+    }
+    Some(Blend {
+        with,
+        amount: amount.map_or(100.0, |n| r.whole(Some(n), "The amount", 0.0, 100.0)) as u8,
+        mask: mask.and_then(|n| used(r, n, file, load)),
+    })
+}
+
 /// film.yaml, or { file: film.yaml, values: { strength: 30 } }
 fn used(r: &mut Reader, n: &Node, file: &str, load: Load) -> Option<Use> {
     let (mut path, mut values) = (Some(n), Map::new());
     if n.map().is_some() {
-        let e = r.entries(Some(n), Some(&["file", "values"]), "A file in \"use\"");
+        let e = r.entries(Some(n), Some(&["file", "values"]), "A file of a job");
         path = get(&e, "file");
         for (k, v, _) in r.entries(get(&e, "values"), None, "\"values\"").into_iter().take(LIMITS.values) {
             match v.scalar() {
@@ -314,7 +403,7 @@ fn used(r: &mut Reader, n: &Node, file: &str, load: Load) -> Option<Use> {
     }
     let at = path.map_or(n.at, |n| n.at);
     let Some(path) = path.and_then(Node::text).and_then(|t| resolve_path(file, t)) else {
-        r.report("A file in \"use\" is a path in the same folder or project, like looks/film.yaml.", at);
+        r.report("A file is a path in the same folder or project, like looks/film.yaml.", at);
         return None;
     };
     match load(&path) {
