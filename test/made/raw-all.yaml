@@ -3,7 +3,7 @@ kind: Edit
 metadata:
   name: all-all
 spec:
-  engine: "0.16.0"
+  engine: "0.17.0"
   process: 2
   develop: 2
   photo:
