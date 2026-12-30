@@ -1,5 +1,5 @@
 [package]
-name = "pandora-raw-facts"
+name = "aureliano-raw-facts"
 description = "What the inside and the outside of the RAW sandbox agree on."
 version.workspace = true
 edition.workspace = true

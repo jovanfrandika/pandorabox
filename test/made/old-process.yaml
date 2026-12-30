@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: picture
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 1
   photo:
     file: "picture.png"
@@ -12,9 +12,9 @@ spec:
     height: 160
   files: # where the look came from
     - file: "night-street.yaml"
-      sha256: "eb7389933aa7da2af046bcc1fd6b16a194dfec00ffac2605365ba0a3858466e7"
+      sha256: "909167996c4d05797c09d87a65bc7c12717f6bf4ffcce724b907b88d173880db"
     - file: "darken-sky.yaml"
-      sha256: "eac13313b10c9fc57886d3873c59288d8d7cf8d7f09d539eb8ee0ac601ce06f6"
+      sha256: "15e0466f3f298c2fa907361ded5daf4fad0061c1fe094996af35fefc56f0df04"
   look:
     contrast: 22
     highlights: -25

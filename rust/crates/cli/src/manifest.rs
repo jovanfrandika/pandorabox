@@ -3,12 +3,12 @@ use crate::files::{self, safe};
 use crate::run::{blend, draw, finished, nothing};
 use crate::show;
 use crate::Stop::{self, Mistake, Usage};
-use pandora_colour::Space;
-use pandora_core::manifest::{file_name, Manifest, Output, DEVELOP};
-use pandora_core::pipeline::order;
-use pandora_core::LIMITS;
-use pandora_draw::Deep;
-use pandora_photo::{DeepPicture, Exif, Format, Keep};
+use aureliano_colour::Space;
+use aureliano_core::manifest::{file_name, Manifest, Output, DEVELOP};
+use aureliano_core::pipeline::order;
+use aureliano_core::LIMITS;
+use aureliano_draw::Deep;
+use aureliano_photo::{DeepPicture, Exif, Format, Keep};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path, rc::Rc};
@@ -39,7 +39,7 @@ pub struct Made {
 
 pub fn read_photo(path: &str) -> Result<Vec<u8>, Stop> {
     let m = fs::metadata(path).map_err(|_| Usage(format!("Cannot find {path}")))?;
-    if !m.is_file() || m.len() > pandora_photo::MAX_BYTES {
+    if !m.is_file() || m.len() > aureliano_photo::MAX_BYTES {
         return Err(Usage(format!("{path} must be a file of at most 200 MB.")));
     }
     fs::read(path).map_err(|e| Usage(format!("Cannot read {path}: {e}")))
@@ -49,7 +49,7 @@ pub fn read_photo(path: &str) -> Result<Vec<u8>, Stop> {
 fn finish(photo: Rc<Deep>, look: &Json, colours: Space, long: usize, s: &Settings, exif: Option<&Exif>) -> Result<Made, Stop> {
     let (w, h, px) = draw(&photo, look, colours)?;
     drop(photo);
-    let (w, h, px) = pandora_draw::smaller(px, w, h, long);
+    let (w, h, px) = aureliano_draw::smaller(px, w, h, long);
     pack(w, h, px, colours, s, exif)
 }
 
@@ -62,11 +62,11 @@ pub fn pack(w: usize, h: usize, px: Vec<[u16; 4]>, colours: Space, s: &Settings,
         if deep {
             sum.update(row.flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>());
         } else {
-            sum.update(row.map(|v| pandora_photo::to_8_bits(*v)).collect::<Vec<u8>>());
+            sum.update(row.map(|v| aureliano_photo::to_8_bits(*v)).collect::<Vec<u8>>());
         }
     }
     let pixels = sum.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    let bytes = pandora_photo::save_deep(w, h, px, colours, s.format, s.quality, deep, exif, s.keep).map_err(Mistake)?;
+    let bytes = aureliano_photo::save_deep(w, h, px, colours, s.format, s.quality, deep, exif, s.keep).map_err(Mistake)?;
     Ok(Made {
         bytes,
         w,
@@ -86,11 +86,11 @@ pub fn tell(name: &str, p: &DeepPicture) {
 
 /// A manifest of jobs on a photo.
 fn make_jobs(name: &str, photo: &[u8], m: &Manifest, colours: Space, s: &Settings) -> Result<Made, Stop> {
-    let mut p = pandora_photo::open_deep(photo, m.develop).map_err(|e| Mistake(format!("{name}: {e}")))?;
+    let mut p = aureliano_photo::open_deep(photo, m.develop).map_err(|e| Mistake(format!("{name}: {e}")))?;
     let (w, h) = (p.w, p.h);
     tell(name, &p);
     let mut px = std::mem::take(&mut p.rgba);
-    pandora_draw::heal(&mut px, w, h, &m.full_look()["heal"]);
+    aureliano_draw::heal(&mut px, w, h, &m.full_look()["heal"]);
     let photo = Rc::new(Deep::new(w, h, p.space, px).developed(p.raw, p.develop));
     let Some(last) = m.jobs.len().checked_sub(1) else {
         return finish(photo, &m.full_look(), colours, m.output.long_side as usize, s, p.exif.as_ref());
@@ -133,7 +133,7 @@ fn make_jobs(name: &str, photo: &[u8], m: &Manifest, colours: Space, s: &Setting
 /// What goes in the manifest of something new: loose files and pipelines do not say how a RAW
 /// photo starts, so they get the newest way. It matters to nothing else, so there it stays out.
 pub fn develop_of(photo: &[u8], process: u8) -> u8 {
-    if process > 1 && pandora_photo::is_raw(photo) {
+    if process > 1 && aureliano_photo::is_raw(photo) {
         DEVELOP
     } else {
         1
@@ -153,7 +153,7 @@ pub fn summary(m: &Manifest) -> Result<String, Stop> {
 /// of the photo.
 pub fn make(name: &str, photo: &[u8], develop: u8, look: impl FnOnce(&Json) -> Result<Json, Stop>, s: &Settings) -> Result<(Made, Json), Stop> {
     let wrong = |e: String| Mistake(format!("{name}: {e}"));
-    let mut p = pandora_photo::open_deep(photo, develop).map_err(wrong)?;
+    let mut p = aureliano_photo::open_deep(photo, develop).map_err(wrong)?;
     let (w, h) = (p.w, p.h);
     let size = p.original;
     tell(name, &p);
@@ -161,7 +161,7 @@ pub fn make(name: &str, photo: &[u8], develop: u8, look: impl FnOnce(&Json) -> R
     let (bytes, colours, pixels) = if look["process"] == 2 {
         let colours = s.colours.unwrap_or(if p.space == Space::Srgb { Space::Srgb } else { Space::P3 });
         let mut px = std::mem::take(&mut p.rgba);
-        pandora_draw::heal(&mut px, w, h, &look["heal"]);
+        aureliano_draw::heal(&mut px, w, h, &look["heal"]);
         let photo = Deep::new(w, h, p.space, px).developed(p.raw, p.develop);
         let mut made = finish(Rc::new(photo), &look, colours, 0, s, p.exif.as_ref())?;
         made.from = size;
@@ -172,15 +172,15 @@ pub fn make(name: &str, photo: &[u8], develop: u8, look: impl FnOnce(&Json) -> R
         }
         let raw = p.raw;
         p.rgba = vec![]; // room for the next one
-        let read = pandora_draw::Look::read(&look, w, h).map_err(Mistake)?;
+        let read = aureliano_draw::Look::read(&look, w, h).map_err(Mistake)?;
         let px = if raw.is_some() {
-            let p = pandora_photo::open_raw(photo, Space::Srgb, 1).map_err(wrong)?;
-            pandora_draw::draw(&pandora_draw::Photo::developed(w, h, p.rgba.into_flattened(), p.raw), &read)
+            let p = aureliano_photo::open_raw(photo, Space::Srgb, 1).map_err(wrong)?;
+            aureliano_draw::draw(&aureliano_draw::Photo::developed(w, h, p.rgba.into_flattened(), p.raw), &read)
         } else {
-            pandora_draw::draw(&pandora_draw::Photo::new(w, h, pandora_photo::open(photo).map_err(wrong)?.rgba), &read)
+            aureliano_draw::draw(&aureliano_draw::Photo::new(w, h, aureliano_photo::open(photo).map_err(wrong)?.rgba), &read)
         };
         let pixels = sha256(&px);
-        let bytes = pandora_photo::save(w, h, px, s.format, s.quality, p.exif.as_ref(), s.keep).map_err(Mistake)?;
+        let bytes = aureliano_photo::save(w, h, px, s.format, s.quality, p.exif.as_ref(), s.keep).map_err(Mistake)?;
         (bytes, Space::Srgb, pixels)
     };
     Ok((
@@ -232,13 +232,13 @@ pub fn store(made: &Made, m: &Manifest) -> Result<Vec<u8>, Stop> {
 }
 fn put(made: &Made, format: &str, text: &str) -> Result<Vec<u8>, Stop> {
     let format = find(&FORMATS, format).ok_or(Mistake("This kind of file cannot hold a manifest.".into()))?;
-    pandora_photo::embed(&made.bytes, format, text, LIMITS.manifest_size).map_err(Mistake)
+    aureliano_photo::embed(&made.bytes, format, text, LIMITS.manifest_size).map_err(Mistake)
 }
 
 /// The text of a manifest, and the photo when it is in one.
 fn text_of(path: &str) -> Result<(String, Option<Vec<u8>>), Stop> {
     if let Some(photo) = files::photo(path) {
-        let text = pandora_photo::manifest_in(&photo, LIMITS.manifest_size);
+        let text = aureliano_photo::manifest_in(&photo, LIMITS.manifest_size);
         let text = text.ok_or_else(|| {
             Mistake(format!(
                 "{path} holds no manifest. The first file is the finished photo, the second the original."
@@ -259,7 +259,7 @@ fn text_of(path: &str) -> Result<(String, Option<Vec<u8>>), Stop> {
 
 /// check <photo>: looks at the manifest in it.
 pub fn check(path: &str, photo: &[u8]) -> bool {
-    let Some(text) = pandora_photo::manifest_in(photo, LIMITS.manifest_size) else {
+    let Some(text) = aureliano_photo::manifest_in(photo, LIMITS.manifest_size) else {
         eprintln!("{}: this photo holds no manifest", safe(path));
         return false;
     };
@@ -333,7 +333,7 @@ pub fn reproduce(manifest: &str, photo: &str, to: Option<&str>, again: Option<&s
         let why = if engine == own {
             "Was the manifest changed?".to_string()
         } else {
-            format!("It was made with Pandorabox {engine}, this is {own}.")
+            format!("It was made with Aureliano {engine}, this is {own}.")
         };
         return Err(Mistake(format!("Not the same picture. {why}")));
     }

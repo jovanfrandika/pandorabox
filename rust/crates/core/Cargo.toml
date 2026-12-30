@@ -1,6 +1,6 @@
 [package]
-name = "pandora-core"
-description = "Reads and changes Pandora files: photo presets in YAML, with values and formulas."
+name = "aureliano-core"
+description = "Reads and changes Aureliano files: photo presets in YAML, with values and formulas."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { LIMITS, apply, compile } from './engine.js';
 import { createEngine } from '../rust/engine.js';
 
-const head = 'apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n';
+const head = 'apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n';
 const fill = (start, line) => { let s = start; for (let i = 0; s.length + 40 < LIMITS.fileSize; i++) s += line(i); return s; };
 const HOSTILE = {
   'one key many times': fill(`${head}  look:\n`, () => '    a: 1\n'),
@@ -44,10 +44,10 @@ test('the most files on one photo, each extending as many as it can', () => {
 
 test('the engine starts again after it stopped', () => {
   let started = 0, stop = false;
-  const engine = createEngine(readFileSync(new URL('../rust/pandora.wasm', import.meta.url)), (module) => {
+  const engine = createEngine(readFileSync(new URL('../rust/aureliano.wasm', import.meta.url)), (module) => {
     started++;
     const own = new WebAssembly.Instance(module).exports;
-    return { ...own, pandora_ask: (...a) => { if (stop) throw new WebAssembly.RuntimeError('unreachable'); own.pandora_ask(...a); } };
+    return { ...own, aureliano_ask: (...a) => { if (stop) throw new WebAssembly.RuntimeError('unreachable'); own.aureliano_ask(...a); } };
   });
   const good = `${head}  look:\n    contrast: 5\n`;
   const { preset } = engine.compile(good);
@@ -72,10 +72,10 @@ test('the engine starts again after it stopped', () => {
 });
 
 test('the engine can reach nothing outside, and its memory has an end', () => {
-  const bytes = readFileSync(new URL('../rust/pandora.wasm', import.meta.url)), module = new WebAssembly.Module(bytes);
+  const bytes = readFileSync(new URL('../rust/aureliano.wasm', import.meta.url)), module = new WebAssembly.Module(bytes);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const { memory, ...rest } = new WebAssembly.Instance(module).exports;
-  assert.deepEqual(Object.keys(rest).filter((k) => typeof rest[k] === 'function').sort(), ['pandora_alloc', 'pandora_ask', 'pandora_free']);
+  assert.deepEqual(Object.keys(rest).filter((k) => typeof rest[k] === 'function').sort(), ['aureliano_alloc', 'aureliano_ask', 'aureliano_free']);
   assert.throws(() => memory.grow(1024), RangeError); // 64 MB
   assert.doesNotMatch(bytes.toString('latin1'), /\/Users\/|\/home\/|[A-Z]:\\Users/, 'where it was built');
 });

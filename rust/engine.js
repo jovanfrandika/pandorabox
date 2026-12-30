@@ -1,5 +1,5 @@
 // The engine for JavaScript, in browsers and in Node. Give it the bytes of
-// pandora.wasm; index.js does that for Node.
+// aureliano.wasm; index.js does that for Node.
 
 /** The longest question, in bytes: many times what 20 files of 64 KB need. */
 const LONGEST = 16 * 1024 * 1024;
@@ -20,14 +20,14 @@ export function createEngine(bytes, start = (module) => new WebAssembly.Instance
     let text;
     try {
       running ??= start(module);
-      const { memory, pandora_alloc, pandora_ask, pandora_free } = running, at = pandora_alloc(asked.length), out = pandora_alloc(8);
+      const { memory, aureliano_alloc, aureliano_ask, aureliano_free } = running, at = aureliano_alloc(asked.length), out = aureliano_alloc(8);
       new Uint8Array(memory.buffer, at, asked.length).set(asked);
-      pandora_ask(at, asked.length, out);
+      aureliano_ask(at, asked.length, out);
       const [ptr, len] = new Uint32Array(memory.buffer, out, 2);
       text = new TextDecoder().decode(new Uint8Array(memory.buffer, ptr, len));
-      pandora_free(ptr, len);
-      pandora_free(out, 8);
-      pandora_free(at, asked.length);
+      aureliano_free(ptr, len);
+      aureliano_free(out, 8);
+      aureliano_free(at, asked.length);
     } catch (e) {
       running = null; // what is in its memory now is anybody's guess
       throw new EngineStopped(BROKEN, { cause: e });

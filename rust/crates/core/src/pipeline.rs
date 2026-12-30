@@ -1,4 +1,4 @@
-//! `kind: Pipeline`: Pandora files in jobs, one job on top of another, and the
+//! `kind: Pipeline`: Aureliano files in jobs, one job on top of another, and the
 //! pictures that come out. Every job starts from the finished picture of another
 //! one, or from the photo, so what it does cannot change what came before it. A job
 //! with `blend` puts a second picture on the one it starts from.
@@ -264,7 +264,7 @@ fn read(r: &mut Reader, file: &str, load: Load) -> Option<Pipeline> {
     let list = r.entries(get(&spec, "jobs"), None, "\"jobs\"");
     if list.is_empty() {
         r.report(
-            "A pipeline needs \"jobs\": each has a name, and \"use\" with Pandora files.",
+            "A pipeline needs \"jobs\": each has a name, and \"use\" with Aureliano files.",
             get(&top, "spec").map_or(0, |n| n.at),
         );
         return None;
@@ -365,7 +365,7 @@ fn job(r: &mut Reader, n: &str, node: &Node, at: usize, names: &[&str], file: &s
         r.report("A job has \"use\" or \"blend\", not both. Put the files in a job of their own.", both.at);
     } else if blend.is_none() && (list.is_empty() || list.len() > LIMITS.more_files) {
         r.report(
-            format!("A job needs \"use\": a list of 1 to {} Pandora files, like [film.yaml].", LIMITS.more_files),
+            format!("A job needs \"use\": a list of 1 to {} Aureliano files, like [film.yaml].", LIMITS.more_files),
             get(&e, "use").map_or(at, |n| n.at),
         );
     }

@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: two-versions-print
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 2
   photo:
     file: "phone.jpg"
@@ -13,15 +13,15 @@ spec:
     iso: 6400
   files: # where the look came from
     - file: "two-versions.yaml"
-      sha256: "ea3b0dd46234bc718d708350284030018e6f6de08860626c68f0392d7b0ce742"
+      sha256: "d7b49511c5952267953dfcfb1f47a4c8c8b3da0c7c8dfcd512b1394841020969"
     - file: "night-street.yaml"
-      sha256: "eb7389933aa7da2af046bcc1fd6b16a194dfec00ffac2605365ba0a3858466e7"
+      sha256: "909167996c4d05797c09d87a65bc7c12717f6bf4ffcce724b907b88d173880db"
     - file: "darken-sky.yaml"
-      sha256: "eac13313b10c9fc57886d3873c59288d8d7cf8d7f09d539eb8ee0ac601ce06f6"
+      sha256: "15e0466f3f298c2fa907361ded5daf4fad0061c1fe094996af35fefc56f0df04"
     - file: "clean-raw.yaml"
-      sha256: "62b45d2874edb350bff2f98acba57850b6e6ed542bec906a7d21319e9efed3b9"
+      sha256: "7d76d7113faae45092b074ff341b4b3265fade43e4e90f50c6ee4a2e6e80a6f8"
     - file: "two-tone.yaml"
-      sha256: "28f583573d7c9931ad010e8f87c27b48d6aef9806aae2350267e293768bb87d6"
+      sha256: "54d207e5fca3b7e87ee4c564ac01efbd14a2206cfa4a81df16d1df1e0e219813"
   jobs: # each on top of the one before it
     - name: "base"
       look:

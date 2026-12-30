@@ -2,8 +2,8 @@
 //! gives them, or with every colour and all 16 bits it has.
 use crate::exif::Exif;
 use crate::raw::{self, Opened};
+use aureliano_colour::{encode, from_d50, Space};
 use moxcms::{ColorProfile, DataColorSpace, Layout, ToneReprCurve, TransformOptions};
-use pandora_colour::{encode, from_d50, Space};
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 
 /// The same limits as the app on a computer.
@@ -245,7 +245,7 @@ fn light(t: &ToneReprCurve) -> Option<Vec<f64>> {
         ToneReprCurve::Lut(l) if l.is_empty() => Box::new(|x| x),
         ToneReprCurve::Lut(l) if l.len() == 1 => {
             let g = f64::from(l[0]) / 256.0;
-            Box::new(move |x| pandora_colour::power(x, g))
+            Box::new(move |x| aureliano_colour::power(x, g))
         }
         ToneReprCurve::Lut(l) => Box::new(move |x| {
             let at = x * (l.len() - 1) as f64;
@@ -265,7 +265,7 @@ fn light(t: &ToneReprCurve) -> Option<Vec<f64>> {
             };
             Box::new(move |x| {
                 if x >= d {
-                    pandora_colour::power((a * x + b).max(0.0), g) + e
+                    aureliano_colour::power((a * x + b).max(0.0), g) + e
                 } else {
                     c * x + f
                 }

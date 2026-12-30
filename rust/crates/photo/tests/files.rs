@@ -1,5 +1,5 @@
-use pandora_colour::Space;
-use pandora_photo::{open, open_deep, open_raw, save, Exif, Format, Keep};
+use aureliano_colour::Space;
+use aureliano_photo::{open, open_deep, open_raw, save, Exif, Format, Keep};
 
 const PHONE: &[u8] = include_bytes!("../../cli/tests/app/phone.jpg");
 const PICTURE: &[u8] = include_bytes!("../../cli/tests/app/picture.png");

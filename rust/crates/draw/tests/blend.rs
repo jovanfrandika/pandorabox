@@ -1,6 +1,6 @@
 //! Two pictures into one: what the numbers have to be.
-use pandora_colour::{decode, encode, Space};
-use pandora_draw::{blend, Deep};
+use aureliano_colour::{decode, encode, Space};
+use aureliano_draw::{blend, Deep};
 use serde_json::{json, Value};
 
 fn plain(w: usize, h: usize, px: [u16; 4]) -> Deep {

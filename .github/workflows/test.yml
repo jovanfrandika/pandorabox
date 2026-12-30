@@ -36,7 +36,7 @@ jobs:
         with: # the engine and the command, from the job "rust"
           name: built-${{ matrix.os }}
           path: rust
-      - run: chmod +x rust/target/release/pandorabox*
+      - run: chmod +x rust/target/release/aureliano*
         shell: bash
       - run: npm test
       - name: As people install it
@@ -74,7 +74,7 @@ jobs:
         with: # the engine and the command, from the job "rust"
           name: built-ubuntu-24.04
           path: rust
-      - run: chmod +x rust/target/release/pandorabox*
+      - run: chmod +x rust/target/release/aureliano*
         shell: bash
       - run: npm run check
       - name: Coverage
@@ -111,9 +111,9 @@ jobs:
         with:
           name: built-${{ matrix.os }}
           path: |
-            rust/pandora.wasm
-            rust/target/release/pandorabox
-            rust/target/release/pandorabox.exe
+            rust/aureliano.wasm
+            rust/target/release/aureliano
+            rust/target/release/aureliano.exe
           if-no-files-found: error
           retention-days: 1
       - name: Style
@@ -121,10 +121,10 @@ jobs:
         run: cargo fmt --check && cargo clippy --release --all-targets --all-features --locked -- -D warnings
       - name: Still fits an iPhone
         if: runner.os == 'Linux'
-        run: cargo check --locked --target aarch64-apple-ios -p pandora-ffi --all-features
+        run: cargo check --locked --target aarch64-apple-ios -p aureliano-ffi --all-features
       - name: Damaged photos, a new set every run
         if: runner.os == 'Linux'
-        run: cargo test --release --locked -p pandora-photo damaged
+        run: cargo test --release --locked -p aureliano-photo damaged
         env:
           SEED: ${{ github.run_id }}
           RUNS: 20000
@@ -142,7 +142,7 @@ jobs:
         if: runner.os == 'Linux'
         with:
           name: package
-          path: pandorabox-*.tgz
+          path: aureliano-*.tgz
           if-no-files-found: error
           retention-days: 7
 

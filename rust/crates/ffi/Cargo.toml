@@ -1,5 +1,5 @@
 [package]
-name = "pandora-ffi"
+name = "aureliano-ffi"
 description = "The engine for other languages: JSON in, JSON out. WebAssembly for JavaScript, a C library for Swift."
 version.workspace = true
 edition.workspace = true
@@ -12,11 +12,11 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
 # Numbers for a program that draws with its own shader.
-draw = ["dep:pandora-draw"]
+draw = ["dep:aureliano-draw"]
 
 [dependencies]
-pandora-draw = { path = "../draw", optional = true }
-pandora-core = { path = "../core" }
+aureliano-draw = { path = "../draw", optional = true }
+aureliano-core = { path = "../core" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 [lints]

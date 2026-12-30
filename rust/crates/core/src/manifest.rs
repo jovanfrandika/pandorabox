@@ -837,7 +837,7 @@ fn read(r: &mut Reader, root: Option<&Node>) -> Option<Manifest> {
             develop = DEVELOP;
         } else {
             r.report(
-                "\"develop\" is 2 and needs \"process: 2\", or it is left out. A higher one needs a newer Pandorabox.",
+                "\"develop\" is 2 and needs \"process: 2\", or it is left out. A higher one needs a newer Aureliano.",
                 n.at,
             );
         }

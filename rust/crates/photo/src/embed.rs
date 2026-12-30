@@ -1,5 +1,5 @@
 //! A manifest stored inside a picture, as XMP: the place in JPEG, PNG, WebP and TIFF
-//! files that is meant for text by programs. The Pandora app writes it the same way, byte
+//! files that is meant for text by programs. Diego Studio writes it the same way, byte
 //! for byte. After "XMP Specification Part 3" (Adobe, 2020): a JPEG has room for 64 KB
 //! in one piece, so more goes in several (ExtendedXMP, 1.1.3.1).
 //!
@@ -8,7 +8,7 @@
 use crate::save::Format;
 use std::borrow::Cow;
 
-const NS: &str = "https://pandora.spelvia.com/ns/manifest/1.0/";
+const NS: &str = "https://diego.spelvia.com/ns/manifest/1.0/";
 const NOTE: &str = "http://ns.adobe.com/xmp/note/";
 const HEAD: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const MORE: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
@@ -37,7 +37,12 @@ pub fn embed(file: &[u8], format: Format, text: &str, most: usize) -> Result<Vec
     if text.chars().any(|c| matches!(c, '\0'..='\u{8}' | '\u{b}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}')) {
         return Err("This manifest has letters that a photo cannot store.".into());
     }
-    let inner = tree("pandora", NS, "Manifest", &text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
+    let inner = tree(
+        "aureliano",
+        NS,
+        "Manifest",
+        &text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"),
+    );
     let all = packet(&inner);
     if all.len() > most.saturating_mul(2) {
         return Err("This manifest is too large to store in a photo.".into());
@@ -232,7 +237,7 @@ fn property(bytes: &[u8], ns: &str, name: &str) -> Option<String> {
         Some(plain(&s[from..from + s[from..].find(q)?]))
     })
 }
-/// `pandora` in: xmlns:pandora = "
+/// `aureliano` in: xmlns:aureliano = "
 fn prefix(before: &str) -> Option<&str> {
     let gap = |s: &'_ str| -> usize { s.chars().rev().take(9).take_while(|c| c.is_whitespace()).map(char::len_utf8).sum() };
     let s = before.strip_suffix(['"', '\''])?;

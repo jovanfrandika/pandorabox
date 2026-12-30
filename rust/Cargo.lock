@@ -21,6 +21,101 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
 
 [[package]]
+name = "aureliano"
+version = "0.18.0"
+dependencies = [
+ "aureliano-colour",
+ "aureliano-core",
+ "aureliano-draw",
+ "aureliano-photo",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "aureliano-colour"
+version = "0.18.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "aureliano-core"
+version = "0.18.0"
+dependencies = [
+ "saphyr-parser",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "aureliano-draw"
+version = "0.18.0"
+dependencies = [
+ "aureliano-colour",
+ "half",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
+name = "aureliano-ffi"
+version = "0.18.0"
+dependencies = [
+ "aureliano-core",
+ "aureliano-draw",
+ "serde_json",
+]
+
+[[package]]
+name = "aureliano-photo"
+version = "0.18.0"
+dependencies = [
+ "aureliano-colour",
+ "aureliano-raw-box",
+ "aureliano-raw-facts",
+ "jpeg-encoder",
+ "moxcms",
+ "png",
+ "serde_json",
+ "sha2",
+ "zune-jpeg 0.5.19",
+]
+
+[[package]]
+name = "aureliano-raw"
+version = "0.18.0"
+dependencies = [
+ "aureliano-colour",
+ "aureliano-raw-facts",
+ "flashraw",
+]
+
+[[package]]
+name = "aureliano-raw-box"
+version = "0.18.0"
+dependencies = [
+ "aureliano-raw",
+ "aureliano-raw-facts",
+ "wasm2rs",
+]
+
+[[package]]
+name = "aureliano-raw-broken"
+version = "0.18.0"
+
+[[package]]
+name = "aureliano-raw-facts"
+version = "0.18.0"
+
+[[package]]
+name = "aureliano-raw-guest"
+version = "0.18.0"
+dependencies = [
+ "aureliano-raw",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -326,101 +421,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
-]
-
-[[package]]
-name = "pandora-colour"
-version = "0.17.0"
-dependencies = [
- "libm",
-]
-
-[[package]]
-name = "pandora-core"
-version = "0.17.0"
-dependencies = [
- "saphyr-parser",
- "serde_json",
- "unicode-normalization",
-]
-
-[[package]]
-name = "pandora-draw"
-version = "0.17.0"
-dependencies = [
- "half",
- "pandora-colour",
- "rayon",
- "serde_json",
-]
-
-[[package]]
-name = "pandora-ffi"
-version = "0.17.0"
-dependencies = [
- "pandora-core",
- "pandora-draw",
- "serde_json",
-]
-
-[[package]]
-name = "pandora-photo"
-version = "0.17.0"
-dependencies = [
- "jpeg-encoder",
- "moxcms",
- "pandora-colour",
- "pandora-raw-box",
- "pandora-raw-facts",
- "png",
- "serde_json",
- "sha2",
- "zune-jpeg 0.5.19",
-]
-
-[[package]]
-name = "pandora-raw"
-version = "0.17.0"
-dependencies = [
- "flashraw",
- "pandora-colour",
- "pandora-raw-facts",
-]
-
-[[package]]
-name = "pandora-raw-box"
-version = "0.17.0"
-dependencies = [
- "pandora-raw",
- "pandora-raw-facts",
- "wasm2rs",
-]
-
-[[package]]
-name = "pandora-raw-broken"
-version = "0.17.0"
-
-[[package]]
-name = "pandora-raw-facts"
-version = "0.17.0"
-
-[[package]]
-name = "pandora-raw-guest"
-version = "0.17.0"
-dependencies = [
- "pandora-raw",
-]
-
-[[package]]
-name = "pandorabox"
-version = "0.17.0"
-dependencies = [
- "pandora-colour",
- "pandora-core",
- "pandora-draw",
- "pandora-photo",
- "serde_json",
- "sha2",
 ]
 
 [[package]]

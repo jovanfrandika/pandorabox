@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { file } from './kit.js';
 
 export const root = fileURLToPath(new URL('..', import.meta.url));
-export const bin = process.env.BIN ?? join(root, 'rust/target/release/pandorabox');
+export const bin = process.env.BIN ?? join(root, 'rust/target/release/aureliano');
 const app = 'rust/crates/cli/tests/app', BUSY = file(`process: 2
 look:
   exposure: 35
@@ -143,7 +143,7 @@ export const MADE = {
 };
 
 if (process.argv.includes('--write')) {
-  const own = mkdtempSync(join(tmpdir(), 'pandorabox-')), made = { BUSY: join(own, 'busy.yaml'), GEOMETRY: join(own, 'geometry.yaml'), LENS: join(own, 'lens.yaml'), LAMP: join(own, 'lamp.yaml'), ALL: join(own, 'all.yaml') };
+  const own = mkdtempSync(join(tmpdir(), 'aureliano-')), made = { BUSY: join(own, 'busy.yaml'), GEOMETRY: join(own, 'geometry.yaml'), LENS: join(own, 'lens.yaml'), LAMP: join(own, 'lamp.yaml'), ALL: join(own, 'all.yaml') };
   writeFileSync(made.BUSY, BUSY);
   writeFileSync(made.GEOMETRY, GEOMETRY);
   writeFileSync(made.LENS, LENS);

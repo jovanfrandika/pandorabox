@@ -1,4 +1,4 @@
-//! Reads a Pandora file, and the ones it extends, into a preset that can be
+//! Reads an Aureliano file, and the ones it extends, into a preset that can be
 //! rendered for a photo.
 use crate::formula::{self, compile_formula, number_json, suggest, Facts, Scope, Val};
 use crate::geometry::{Kind as Geo, CORNERS, GEOMETRY, SMALLEST};
@@ -8,7 +8,7 @@ use crate::settings::{mask_settings, settings, shapes, ShapePart, CURVES, PHOTO,
 use crate::yaml::{Kind as Y, Node, Place, Source};
 use serde_json::{json, Map, Value as Json};
 
-pub const API_VERSION: &str = "pandora/v1";
+pub const API_VERSION: &str = "aureliano/v1";
 
 pub struct Limits {
     pub file_size: usize,
@@ -778,7 +778,7 @@ impl Reader<'_> {
     pub(crate) fn process(&mut self, n: &Node, out: &mut u8) {
         match n.number() {
             Some(v) if v == 1.0 || v == 2.0 => *out = v as u8,
-            _ => self.report("\"process\" is 1 or 2. A higher one needs a newer Pandorabox.", n.at),
+            _ => self.report("\"process\" is 1 or 2. A higher one needs a newer Aureliano.", n.at),
         }
     }
 
@@ -837,11 +837,11 @@ impl Reading<'_> {
             r.report(format!("Start the file with \"apiVersion: {API_VERSION}\"."), version.map_or(0, |v| v.at));
             return;
         }
-        let top = r.entries(src.root.as_ref(), Some(&["apiVersion", "kind", "metadata", "spec"]), "A Pandora file");
+        let top = r.entries(src.root.as_ref(), Some(&["apiVersion", "kind", "metadata", "spec"]), "An Aureliano file");
         let said = get(&top, "kind");
         let Some(own) = Kind::ALL.into_iter().find(|k| said.and_then(Node::text) == Some(k.name())) else {
             if said.and_then(Node::text) == Some("Pipeline") {
-                r.report("A pipeline is not used on a photo like this. Run it: pandorabox run", said.map_or(0, |v| v.at));
+                r.report("A pipeline is not used on a photo like this. Run it: aureliano run", said.map_or(0, |v| v.at));
                 return;
             }
             r.report(

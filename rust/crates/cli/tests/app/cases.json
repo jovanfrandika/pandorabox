@@ -1,49 +1,49 @@
 {
  "nothing": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look: {}\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look: {}\n"
  ],
  "light": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    exposure: 25\n    brightness: 15\n    contrast: 30\n    highlights: -60\n    shadows: 50\n    whites: 20\n    blacks: -30\n    fade: 20\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    exposure: 25\n    brightness: 15\n    contrast: 30\n    highlights: -60\n    shadows: 50\n    whites: 20\n    blacks: -30\n    fade: 20\n"
  ],
  "dark": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    exposure: -30\n    brightness: -20\n    contrast: -40\n    highlights: 40\n    shadows: -50\n    whites: -40\n    blacks: 40\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    exposure: -30\n    brightness: -20\n    contrast: -40\n    highlights: 40\n    shadows: -50\n    whites: -40\n    blacks: 40\n"
  ],
  "colour": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    temperature: 40\n    tint: -25\n    saturation: 35\n    vibrance: 60\n    hue: 20\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    temperature: 40\n    tint: -25\n    saturation: 35\n    vibrance: 60\n    hue: 20\n"
  ],
  "cold": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    temperature: -60\n    tint: 30\n    saturation: -40\n    vibrance: -30\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    temperature: -60\n    tint: 30\n    saturation: -40\n    vibrance: -30\n"
  ],
  "mixer": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    mixer:\n      red:\n        hue: -100\n        saturation: 40\n        brightness: -40\n      orange:\n        hue: 100\n        saturation: 20\n        brightness: -60\n      yellow:\n        hue: 80\n        brightness: -80\n      green:\n        hue: 60\n        saturation: -20\n        brightness: -100\n      aqua:\n        hue: 40\n        saturation: -40\n        brightness: 100\n      blue:\n        hue: 20\n        saturation: -60\n        brightness: 80\n      purple:\n        saturation: -80\n        brightness: 60\n      magenta:\n        hue: -20\n        saturation: -100\n        brightness: 40\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    mixer:\n      red:\n        hue: -100\n        saturation: 40\n        brightness: -40\n      orange:\n        hue: 100\n        saturation: 20\n        brightness: -60\n      yellow:\n        hue: 80\n        brightness: -80\n      green:\n        hue: 60\n        saturation: -20\n        brightness: -100\n      aqua:\n        hue: 40\n        saturation: -40\n        brightness: 100\n      blue:\n        hue: 20\n        saturation: -60\n        brightness: 80\n      purple:\n        saturation: -80\n        brightness: 60\n      magenta:\n        hue: -20\n        saturation: -100\n        brightness: 40\n"
  ],
  "grading": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    grading:\n      shadows:\n        strength: 63\n        brightness: -75\n      midtones:\n        hue: 270\n        strength: 25\n        brightness: 75\n      highlights:\n        hue: 135\n        strength: 100\n      all:\n        strength: 63\n        brightness: -75\n      balance: 50\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    grading:\n      shadows:\n        strength: 63\n        brightness: -75\n      midtones:\n        hue: 270\n        strength: 25\n        brightness: 75\n      highlights:\n        hue: 135\n        strength: 100\n      all:\n        strength: 63\n        brightness: -75\n      balance: 50\n"
  ],
  "curves": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    curves:\n      rgb:\n        - [0, 0.05]\n        - [0.3, 0.2]\n        - [0.7, 0.85]\n        - [1, 0.95]\n      red:\n        - [0, 0]\n        - [0.5, 0.6]\n        - [1, 1]\n      blue:\n        - [0, 0.1]\n        - [1, 0.9]\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    curves:\n      rgb:\n        - [0, 0.05]\n        - [0.3, 0.2]\n        - [0.7, 0.85]\n        - [1, 0.95]\n      red:\n        - [0, 0]\n        - [0.5, 0.6]\n        - [1, 1]\n      blue:\n        - [0, 0.1]\n        - [1, 0.9]\n"
  ],
  "detail": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    texture: 60\n    clarity: 50\n    dehaze: 40\n    sharpen: 70\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    texture: 60\n    clarity: 50\n    dehaze: 40\n    sharpen: 70\n"
  ],
  "soft": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    texture: -70\n    clarity: -60\n    dehaze: -40\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    texture: -70\n    clarity: -60\n    dehaze: -40\n"
  ],
  "noise": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    noise: 70\n    noiseColour: 80\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    noise: 70\n    noiseColour: 80\n"
  ],
  "film": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    vignette: -60\n    grain: 60\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    vignette: -60\n    grain: 60\n"
  ],
  "mask": [
-  "apiVersion: pandora/v1\nkind: Mask\nmetadata:\n  name: m\nspec:\n  linear:\n    from: [40%, 5%]\n    to: [60%, 70%]\n  look:\n    exposure: 40\n    temperature: -50\n    texture: 60\n    sharpen: -40\n"
+  "apiVersion: aureliano/v1\nkind: Mask\nmetadata:\n  name: m\nspec:\n  linear:\n    from: [40%, 5%]\n    to: [60%, 70%]\n  look:\n    exposure: 40\n    temperature: -50\n    texture: 60\n    sharpen: -40\n"
  ],
  "masks": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    exposure: 8\n    brightness: 9\n    contrast: 10\n    highlights: 11\n    shadows: 12\n    whites: 13\n    blacks: 14\n    fade: 15\n    temperature: 16\n    tint: 17\n    vibrance: 18\n    hue: 19\n    texture: 20\n    clarity: 21\n    dehaze: 22\n    vignette: 23\n    grain: 24\n    sharpen: 25\n    noise: 26\n    noiseColour: 27\n    mixer:\n      red:\n        hue: 20\n      green:\n        brightness: 25\n      blue:\n        saturation: -30\n    grading:\n      shadows:\n        hue: 210\n        strength: 30\n    curves:\n      rgb:\n        - [0, 0.03]\n        - [0.5, 0.55]\n        - [1, 1]\n",
-  "apiVersion: pandora/v1\nkind: Mask\nmetadata:\n  name: m\nspec:\n  linear:\n    from: [40%, 5%]\n    to: [60%, 70%]\n  look:\n    exposure: -20\n    dehaze: 15\n",
-  "apiVersion: pandora/v1\nkind: Mask\nmetadata:\n  name: n\nspec:\n  radial:\n    at: [45%, 50%]\n    size: [70%, 40%]\n    turn: 25\n    feather: 60\n  look:\n    texture: 30\n    sharpen: 40\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    exposure: 8\n    brightness: 9\n    contrast: 10\n    highlights: 11\n    shadows: 12\n    whites: 13\n    blacks: 14\n    fade: 15\n    temperature: 16\n    tint: 17\n    vibrance: 18\n    hue: 19\n    texture: 20\n    clarity: 21\n    dehaze: 22\n    vignette: 23\n    grain: 24\n    sharpen: 25\n    noise: 26\n    noiseColour: 27\n    mixer:\n      red:\n        hue: 20\n      green:\n        brightness: 25\n      blue:\n        saturation: -30\n    grading:\n      shadows:\n        hue: 210\n        strength: 30\n    curves:\n      rgb:\n        - [0, 0.03]\n        - [0.5, 0.55]\n        - [1, 1]\n",
+  "apiVersion: aureliano/v1\nkind: Mask\nmetadata:\n  name: m\nspec:\n  linear:\n    from: [40%, 5%]\n    to: [60%, 70%]\n  look:\n    exposure: -20\n    dehaze: 15\n",
+  "apiVersion: aureliano/v1\nkind: Mask\nmetadata:\n  name: n\nspec:\n  radial:\n    at: [45%, 50%]\n    size: [70%, 40%]\n    turn: 25\n    feather: 60\n  look:\n    texture: 30\n    sharpen: 40\n"
  ],
  "night": [
-  "apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: night-street\n  description: Cold shadows and warm lights, with more noise reduction at high ISO.\nspec:\n  extends: base/film.yaml\n\n  values:\n    strength: 30          # a new default for a value of base/film.yaml\n    mood:\n      default: 40\n      min: 0\n      max: 100\n      label: Mood\n\n  look:\n    contrast: = 10 + values.mood * 0.3\n    highlights: -25\n    noise: = if(photo.iso > 3200, 50, 10)\n    grain: = if(photo.iso > 3200, 0, values.strength * 0.5)\n    grading:\n      shadows:\n        hue: 215\n        strength: = values.mood\n      highlights:\n        hue: 35\n        strength: = values.mood * 0.6\n"
+  "apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: night-street\n  description: Cold shadows and warm lights, with more noise reduction at high ISO.\nspec:\n  extends: base/film.yaml\n\n  values:\n    strength: 30          # a new default for a value of base/film.yaml\n    mood:\n      default: 40\n      min: 0\n      max: 100\n      label: Mood\n\n  look:\n    contrast: = 10 + values.mood * 0.3\n    highlights: -25\n    noise: = if(photo.iso > 3200, 50, 10)\n    grain: = if(photo.iso > 3200, 0, values.strength * 0.5)\n    grading:\n      shadows:\n        hue: 215\n        strength: = values.mood\n      highlights:\n        hue: 35\n        strength: = values.mood * 0.6\n"
  ]
 }

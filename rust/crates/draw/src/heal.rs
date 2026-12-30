@@ -3,7 +3,7 @@
 //! Healing copies the pixels of another place and adds a smooth correction, so
 //! that they meet the surroundings of the spot without an edge. The correction
 //! is the harmonic function in the circle that equals the difference on its rim.
-use pandora_colour::{angle, sin_cos};
+use aureliano_colour::{angle, sin_cos};
 use serde_json::Value;
 use std::f64::consts::PI;
 

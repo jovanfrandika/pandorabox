@@ -1,4 +1,4 @@
-//! Changes settings inside a Pandora file and leaves the rest of the text as it
+//! Changes settings inside an Aureliano file and leaves the rest of the text as it
 //! was: comments, formulas, spacing. The result is checked, not trusted.
 use crate::formula::Val;
 use crate::js;

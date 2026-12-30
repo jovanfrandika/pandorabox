@@ -2,7 +2,7 @@
 //! but the vignette: that one is about the whole photo.
 use crate::brush::{Painted, MOST};
 use crate::look::{curve, num, points, read_shape, slider, Shape, COLOURS, ZONES};
-use pandora_colour::{balance, between, decode, times, Space, Tables, V3};
+use aureliano_colour::{balance, between, decode, times, Space, Tables, V3};
 use serde_json::Value;
 
 macro_rules! settings {

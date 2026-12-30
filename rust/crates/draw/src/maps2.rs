@@ -1,7 +1,7 @@
 //! Process 2: the photo in the colours of its file, and its surroundings maps.
 use crate::maps::{box_min, ends, guided, js_round, lerp, shrink, Map};
+use aureliano_colour::{between, decode, dot, kept_light, log2, pow, times, Space, LUMA, V3};
 use half::f16;
-use pandora_colour::{between, decode, dot, kept_light, log2, pow, times, Space, LUMA, V3};
 
 /// Upright pixels, 16 bits per colour with the sRGB curve, in the colours of `space`.
 /// Those of a RAW photo have the curve of `keep_light` instead, or gamma 2.2 with

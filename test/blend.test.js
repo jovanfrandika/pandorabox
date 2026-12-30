@@ -98,7 +98,7 @@ test('a blend changed in the text, the rest left as it was', () => {
 });
 
 test('run and reproduce put two pictures together', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pandorabox-')), run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
+  const dir = mkdtempSync(join(tmpdir(), 'aureliano-')), run = (...args) => spawnSync(bin, args, { cwd: dir, encoding: 'utf8' });
   const bytes = (f) => readFileSync(join(dir, f)), write = (f, t) => writeFileSync(join(dir, f), t);
   const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout; };
   const same = (a, b, why) => assert.ok(a.equals(b), why); // a list of all bytes that differ would not fit in memory

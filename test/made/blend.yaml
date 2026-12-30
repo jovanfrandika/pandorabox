@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: bright-and-dark-photo
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 2
   photo:
     file: "phone.jpg"
@@ -13,13 +13,13 @@ spec:
     iso: 6400
   files: # where the look came from
     - file: "bright-and-dark.yaml"
-      sha256: "acd119e34513e045bd22cfe0bdce0ff47bdae9bd090b22f18843f410d2a7a528"
+      sha256: "66ea61fb912183e4a0cb2c5d3a3019f189f5b727ca1b0f01c25dda8396392a10"
     - file: "lighter.yaml"
-      sha256: "34aae5bd92b8328dd98d513a848e935ee3a77e0b7a2cf43f4d4df560fad715cf"
+      sha256: "1ddd319d1be27b74beb8ddb07fc20acd0945b3bb0774b6b2b4311c846f71ce47"
     - file: "darken-sky.yaml"
-      sha256: "eac13313b10c9fc57886d3873c59288d8d7cf8d7f09d539eb8ee0ac601ce06f6"
+      sha256: "15e0466f3f298c2fa907361ded5daf4fad0061c1fe094996af35fefc56f0df04"
     - file: "film.yaml"
-      sha256: "64437ce9baa694b6d21c7f04989d869f928861fa541abf2135c147461c425cef"
+      sha256: "ab9d702504248c8216289cf361632fddaa566cbde38bd493fbc1928b10506281"
   jobs: # each on top of the one before it, or of its "from"
     - name: "bright"
       look:

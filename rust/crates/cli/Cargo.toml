@@ -1,6 +1,6 @@
 [package]
-name = "pandorabox"
-description = "Pandora files in the terminal: check them, and use them on photos."
+name = "aureliano"
+description = "Aureliano files in the terminal: check them, and use them on photos."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,10 +8,10 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
-pandora-colour = { path = "../colour" }
-pandora-core = { path = "../core" }
-pandora-draw = { path = "../draw" }
-pandora-photo = { path = "../photo" }
+aureliano-colour = { path = "../colour" }
+aureliano-core = { path = "../core" }
+aureliano-draw = { path = "../draw" }
+aureliano-photo = { path = "../photo" }
 sha2 = "0.10"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 

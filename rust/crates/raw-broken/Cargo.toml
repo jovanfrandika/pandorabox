@@ -1,5 +1,5 @@
 [package]
-name = "pandora-raw-broken"
+name = "aureliano-raw-broken"
 description = "A decoder that was taken over, to see whether the sandbox holds it. Only for tests."
 version.workspace = true
 edition.workspace = true

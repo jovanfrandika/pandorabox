@@ -1,9 +1,9 @@
-//! Reading Pandora files. `extends` can reach files in the folder you are in, or
+//! Reading Aureliano files. `extends` can reach files in the folder you are in, or
 //! the preset's own folder when it is somewhere else. A link that points outside
 //! is refused.
 use crate::Stop;
-use pandora_core::LIMITS;
-use pandora_photo::is_photo;
+use aureliano_core::LIMITS;
+use aureliano_photo::is_photo;
 use std::{
     fs,
     io::Read,
@@ -37,7 +37,7 @@ pub fn photo(path: &str) -> Option<Vec<u8>> {
     if !is_photo(&bytes) {
         return None;
     }
-    file.take(pandora_photo::MAX_BYTES).read_to_end(&mut bytes).ok()?;
+    file.take(aureliano_photo::MAX_BYTES).read_to_end(&mut bytes).ok()?;
     Some(bytes)
 }
 
@@ -51,7 +51,7 @@ pub fn open(path: &str) -> Result<File, Stop> {
     let real = fs::canonicalize(path).map_err(|_| Stop::Usage(format!("Cannot find {path}")))?;
     if photo(path).is_some() {
         return Err(Stop::Usage(format!(
-            "{path} is a photo, not a Pandora file. If it holds a manifest, use: pandorabox reproduce {path} <the original photo>"
+            "{path} is a photo, not an Aureliano file. If it holds a manifest, use: aureliano reproduce {path} <the original photo>"
         )));
     }
     let here = std::env::current_dir().and_then(fs::canonicalize).unwrap_or_default();

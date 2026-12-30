@@ -1,6 +1,6 @@
 # One photo, two finished pictures: a square one in colour and a large one in two tones.
-#   pandorabox run examples/two-versions.yaml photo.jpg -o finished
-apiVersion: pandora/v1
+#   aureliano run examples/two-versions.yaml photo.jpg -o finished
+apiVersion: aureliano/v1
 kind: Pipeline
 metadata:
   name: two-versions

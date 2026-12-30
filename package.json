@@ -1,18 +1,18 @@
 {
-  "name": "pandorabox",
-  "version": "0.17.0",
+  "name": "aureliano",
+  "version": "0.18.0",
   "private": true,
   "type": "module",
-  "description": "The engine for Pandora files: photo presets in YAML, with values and formulas.",
+  "description": "The engine for Aureliano files: photo presets in YAML, with values and formulas.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/spelvia/pandorabox.git"
+    "url": "git+https://github.com/spelvia/aureliano.git"
   },
   "exports": {
     ".": "./rust/index.js",
     "./engine": "./rust/engine.js",
-    "./pandora.wasm": "./rust/pandora.wasm",
+    "./aureliano.wasm": "./rust/aureliano.wasm",
     "./examples/*": "./examples/*"
   },
   "files": [
@@ -21,7 +21,7 @@
     "examples",
     "rust/engine.js",
     "rust/index.js",
-    "rust/pandora.wasm"
+    "rust/aureliano.wasm"
   ],
   "engines": {
     "node": ">=22"
@@ -34,8 +34,8 @@
     "fuzz": "node test/fuzz.mjs",
     "made": "node test/made.mjs --write",
     "golden": "node test/golden.mjs --write",
-    "check": "rust/target/release/pandorabox check examples/*.yaml examples/base/*.yaml examples/film/*.yaml examples/masks/*.yaml",
-    "rust:build": "cd rust && cargo build --release -p pandorabox",
+    "check": "rust/target/release/aureliano check examples/*.yaml examples/base/*.yaml examples/film/*.yaml examples/masks/*.yaml",
+    "rust:build": "cd rust && cargo build --release -p aureliano",
     "rust:wasm": "node rust/wasm.mjs"
   }
 }

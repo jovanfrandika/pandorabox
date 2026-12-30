@@ -1,6 +1,6 @@
 //! EXIF: read from the original, rebuilt from an allow-list. Maker notes,
 //! thumbnails and unknown tags are dropped. Every read is bounds-checked.
-use pandora_raw_facts::Reader;
+use aureliano_raw_facts::Reader;
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
 

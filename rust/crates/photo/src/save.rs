@@ -1,7 +1,7 @@
 //! Finished pixels -> a file. Metadata is left out unless it was asked for.
 use crate::exif::Exif;
+use aureliano_colour::Space;
 use moxcms::ColorProfile;
-use pandora_colour::Space;
 use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

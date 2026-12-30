@@ -1,4 +1,4 @@
 node_modules/
 *.tgz
 .DS_Store
-rust/pandora.wasm
+rust/aureliano.wasm

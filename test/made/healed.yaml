@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: phone
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 2
   photo:
     file: "phone.jpg"
@@ -12,9 +12,9 @@ spec:
     height: 240
   files: # where the look came from
     - file: "busy.yaml"
-      sha256: "c89c1893cf94c56359ca436d517b0dd93ec172d65ab38ff88f3df28ff2ed0270"
+      sha256: "2e9e4c64de6520890c19e63e2600020d7fa9a881640805568aa952fa90a7470b"
     - file: "lens.yaml"
-      sha256: "790887e4cc4fee97ef422f613244de7c11c1fc756cb0280c03802a86a0233fde"
+      sha256: "baffa7bdd6230236055d139cc7193ab00f6e52875f73f16056250793d298e7e0"
   heal:
     - at: [30%, 40%]
       size: 6%

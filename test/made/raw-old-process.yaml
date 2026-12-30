@@ -1,9 +1,9 @@
-apiVersion: pandora/v1
+apiVersion: aureliano/v1
 kind: Edit
 metadata:
   name: raw
 spec:
-  engine: "0.17.0"
+  engine: "0.18.0"
   process: 1
   photo:
     file: "raw.dng"
@@ -16,7 +16,7 @@ spec:
     focalLength: 85
   files: # where the look came from
     - file: "clean-raw.yaml"
-      sha256: "62b45d2874edb350bff2f98acba57850b6e6ed542bec906a7d21319e9efed3b9"
+      sha256: "7d76d7113faae45092b074ff341b4b3265fade43e4e90f50c6ee4a2e6e80a6f8"
   look:
     clarity: 5
     sharpen: 35

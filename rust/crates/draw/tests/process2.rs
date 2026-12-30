@@ -1,6 +1,6 @@
 //! What process 2 promises, measured on made-up pictures.
-use pandora_colour::{balance, between, decode, encode, keep_light, kept_light, times, Space, Tables, V3};
-use pandora_draw::{draw2, Deep, Look2};
+use aureliano_colour::{balance, between, decode, encode, keep_light, kept_light, times, Space, Tables, V3};
+use aureliano_draw::{draw2, Deep, Look2};
 use serde_json::{json, Value};
 
 fn run(w: usize, h: usize, space: Space, out: Space, look: Value, px: impl Fn(usize, usize) -> V3) -> Vec<V3> {
@@ -321,7 +321,7 @@ fn light_is_kept_as_in_the_app() {
 
 #[test]
 fn raw_photos_with_the_old_process() {
-    use pandora_draw::{draw, Look, Photo};
+    use aureliano_draw::{draw, Look, Photo};
     let run = |gain: f32, look: Value| {
         let light = [0.01f32, 0.18, 0.9, 1.5, 3.9];
         let px = light.iter().flat_map(|v| {

@@ -1,4 +1,4 @@
-//! Every setting of a Pandora file. `path` is how it is written in YAML, `key`
+//! Every setting of an Aureliano file. `path` is how it is written in YAML, `key`
 //! is its name in a finished look, which is flat.
 use crate::preset::Type;
 use serde_json::{Map, Value as Json};

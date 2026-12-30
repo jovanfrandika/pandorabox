@@ -1,6 +1,6 @@
 //! Spots taken out, and the faults of a lens.
-use pandora_colour::Space;
-use pandora_draw::{draw_framed, heal, Deep, Frame, Look2};
+use aureliano_colour::Space;
+use aureliano_draw::{draw_framed, heal, Deep, Frame, Look2};
 use serde_json::{json, Value};
 
 type Px = [u16; 4];

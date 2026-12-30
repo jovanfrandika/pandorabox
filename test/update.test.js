@@ -48,7 +48,7 @@ test('random changes to every kind of file', () => {
   const r = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
   const load = (p) => readFileSync(new URL(`../examples/${p}`, import.meta.url), 'utf8');
   const texts = ['night-street.yaml', 'clean-raw.yaml', 'two-tone.yaml', 'base/film.yaml'].map((f) => [f, load(f)]);
-  texts.push(['a.yaml', whole('look:\n  mixer:\n    red: {}\n    blue:\n  grading:\n  curves:\n')], ['a.yaml', whole('look: { contrast: 1, mixer: { red: { hue: 1, } }, grading: }\n')], ['a.yaml', '{ apiVersion: pandora/v1, kind: Preset, metadata: { name: a } }'], ['a.yaml', whole('"look":\n  "contrast" : "= 1 + 1"\n  grain: \'= 2\'\n  fade: >-\n    = 1 +\n    2\n')]);
+  texts.push(['a.yaml', whole('look:\n  mixer:\n    red: {}\n    blue:\n  grading:\n  curves:\n')], ['a.yaml', whole('look: { contrast: 1, mixer: { red: { hue: 1, } }, grading: }\n')], ['a.yaml', '{ apiVersion: aureliano/v1, kind: Preset, metadata: { name: a } }'], ['a.yaml', whole('"look":\n  "contrast" : "= 1 + 1"\n  grain: \'= 2\'\n  fade: >-\n    = 1 +\n    2\n')]);
   for (const [file, first] of texts) {
     let text = first;
     for (let i = 0; i < 60; i++) {
@@ -71,7 +71,7 @@ test('another name, and nothing else', () => {
 });
 
 test('a comment after the last point of a curve stays when the curve changes', () => {
-  const head = 'apiVersion: pandora/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    curves:\n      rgb:\n';
+  const head = 'apiVersion: aureliano/v1\nkind: Preset\nmetadata:\n  name: a\nspec:\n  look:\n    curves:\n      rgb:\n';
   const curves = { rgb: [[0, 0.2], [1, 1]], r: null, g: null, b: null };
   for (const after of ['', ' #', ' # my note', ' # my note\n    contrast: 5\n', '\n        # below\n    contrast: 5\n']) {
     assert.equal(update(`${head}        - [0, 0.1]\n        - [1, 0.9]${after}`, { curves }), `${head}        [[0, 0.2], [1, 1]]${after}`);

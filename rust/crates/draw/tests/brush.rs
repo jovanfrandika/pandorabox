@@ -1,6 +1,6 @@
 //! Masks painted with a brush.
-use pandora_colour::Space;
-use pandora_draw::{draw2, Deep, Look2, Painted};
+use aureliano_colour::Space;
+use aureliano_draw::{draw2, Deep, Look2, Painted};
 use serde_json::{json, Value};
 
 fn stroke(size: f64, soft: f64, erase: bool, path: &[f64]) -> Value {

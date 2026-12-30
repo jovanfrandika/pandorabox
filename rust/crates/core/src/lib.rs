@@ -1,4 +1,4 @@
-//! Reads Pandora files. Nothing here panics or fails on a bad file: problems
+//! Reads Aureliano files. Nothing here panics or fails on a bad file: problems
 //! come back as a list, each with a place in the text.
 mod apply;
 pub mod formula;

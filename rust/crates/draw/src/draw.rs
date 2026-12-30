@@ -2,7 +2,7 @@
 //! Not here: crop and lens (geometry), spots and brush masks.
 use crate::look::{Look, Mask, Shape, MASKED};
 use crate::maps::{lerp, surroundings, Photo, Sample, Surroundings};
-use pandora_colour::{cos, exp, exp2, pow, sin};
+use aureliano_colour::{cos, exp, exp2, pow, sin};
 use rayon::prelude::*;
 
 type V3 = [f32; 3];
